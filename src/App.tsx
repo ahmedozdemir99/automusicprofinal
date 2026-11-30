@@ -75,6 +75,7 @@ const AppShell: React.FC = () => {
   const {
     screen,
     navigate,
+    startHatim,
     carMode,
     setCarMode,
     dayMode,
@@ -88,6 +89,21 @@ const AppShell: React.FC = () => {
     btConnected,
   } = useAutoMusic();
   const activeTab = getActiveTab(screen.name);
+
+  // External voice-command deep links: ?avx=hatim_open or ?avx=hatim_resume.
+  // Remove the parameter before navigating to prevent repeated playback on reload.
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    const action = url.searchParams.get('avx');
+    if (action !== 'hatim_open' && action !== 'hatim_resume') return;
+    url.searchParams.delete('avx');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    navigate({ name: 'quran' });
+    if (action === 'hatim_resume') {
+      // Browser autoplay policies may require a user tap to start sound.
+      void startHatim().catch(() => {});
+    }
+  }, [navigate, startHatim]);
 
   if (isTvReceiverMode) {
     return <GoogleTvReceiverScreen />;
