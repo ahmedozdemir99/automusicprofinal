@@ -89,7 +89,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
   return (
     <div
-      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors border-b border-white/[0.05] last:border-b-0 ${
+      className={`group relative grid grid-cols-[auto_auto_minmax(0,1fr)] sm:flex items-center gap-2 sm:gap-3 min-w-0 w-full px-2 sm:px-3 py-2.5 rounded-xl transition-colors border-b border-white/[0.05] last:border-b-0 ${
         isCurrent ? 'bg-[#191712]' : 'hover:bg-white/[0.03]'
       }`}
     >
@@ -135,7 +135,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           <button
             type="button"
             onClick={onOpenDetail ?? handlePrimaryClick}
-            className={`text-left text-sm font-medium truncate hover:underline ${
+            className={`min-w-0 text-left text-sm font-medium truncate hover:underline ${
               isCurrent ? 'text-[#E5C158]' : 'text-[#F5F2EB]'
             }`}
           >
@@ -202,7 +202,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       </div>
 
       {/* Action Controls (Min 40x40 touch targets) */}
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="col-span-3 flex flex-wrap items-center justify-end gap-1 min-w-0 sm:shrink-0">
         {resume && resume.positionSec > 10 && (
           <button
             type="button"
