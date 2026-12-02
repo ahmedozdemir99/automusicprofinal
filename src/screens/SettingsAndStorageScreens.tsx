@@ -52,7 +52,7 @@ export const DownloadsScreen: React.FC = () => {
 
   useEffect(() => {
     void getBackupFolder().then((folder) => setFolderName(folder?.name ?? '')).catch(() => {});
-    const failed = () => setBackupMessage('Yeni kayıt uygulama arşivinde. Cihaz yedeği yazılamadı. Klasörü yeniden bağlayın.');
+    const failed = () => setBackupMessage('Cihaz yedeği yazılamadı. Klasörü yeniden bağlayın.');
     window.addEventListener('amp-folder-backup-failed', failed);
     return () => window.removeEventListener('amp-folder-backup-failed', failed);
   }, []);
@@ -208,7 +208,7 @@ export const DownloadsScreen: React.FC = () => {
       </div>
       <section className="p-4 rounded-2xl bg-[#121216] border border-white/10 space-y-3">
         <h2 className="font-semibold">Cihaz yedeği</h2>
-        <p className="text-sm text-[#9B978E]">Müziği tarayıcı dışında saklayın. Tarayıcı sıfırlandıktan sonra aynı klasörü veya ZIP yedeğini seçerek kayıtları geri yükleyin.</p>
+        <p className="text-sm text-[#9B978E]">Yeni indirmeler bağlı klasöre otomatik kaydedilir. Tarayıcı sıfırlandıktan sonra klasör veya ZIP yedeğinden geri yükleyebilirsiniz.</p>
         {folderName && <p className="text-sm text-[#E5C158]">Yedek klasörü: {folderName}</p>}
         <div className="flex flex-wrap gap-2">
           {canWriteFolder && (
