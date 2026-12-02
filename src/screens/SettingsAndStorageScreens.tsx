@@ -158,7 +158,7 @@ export const DownloadsScreen: React.FC = () => {
       <section className="p-4 rounded-2xl bg-[#121216] border border-white/10 space-y-3">
         <h2 className="font-semibold">Telefon arşivi ve kurtarma</h2>
         <p className="text-xs text-[#9B978E]">Tarayıcı arşivi Chrome sıfırlamasında silinebilir. Her kaydın yanındaki indirme düğmesiyle gerçek ses dosyasını telefonunuza yedekleyin.</p>
-        <button type="button" disabled={bulkBusy || downloads.length === 0} onClick={() => void bulkBackup()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{bulkBusy ? 'Yedekleniyor…' : 'Tüm sesleri telefon klasörüne yedekle'}</button>
+        <button type="button" disabled={bulkBusy || zipBusy || downloads.length === 0} onClick={() => void bulkBackup()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{bulkBusy ? 'Yedekleniyor…' : 'Tüm sesleri telefon klasörüne yedekle'}</button>
         <button type="button" disabled={zipBusy || bulkBusy || zipCursor >= downloads.length} onClick={() => void backupZipPart()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{zipBusy ? 'ZIP hazırlanıyor…' : zipCursor === 0 ? 'Toplu ZIP yedeklemeyi başlat' : 'Sonraki ZIP parçasını indir'}</button>
         <p className="text-xs text-[#9B978E]">ZIP ilerlemesi: {zipCursor}/{downloads.length}. Yaklaşık 64 MB'lık parçalar halinde indirilir; her parça için düğmeye basın. Tek bir büyük ses dosyası sınırı aşabilir. ZIP dosyalarını telefonunuzda açarak sesleri içe aktarabilirsiniz.</p>
         <button type="button" disabled={zipBusy} onClick={() => setZipCursor(0)} className="text-xs text-[#D4AF37]">ZIP yedeklemeyi baştan başlat</button>
@@ -202,7 +202,10 @@ export const DownloadsScreen: React.FC = () => {
                       if (await hasOfflineAudio(item.contentId)) { skipped++; continue; }
                       const audio = zip.file(entry.name);
                       if (!audio || !/\.(mp3|m4a|aac|flac|wav|ogg)$/i.test(entry.name)) throw new Error('Missing audio');
-                      const blob = await audio.async('blob');
+                      const raw = await audio.async('blob');
+                      const ext = entry.name.split('.').pop()?.toLowerCase() || 'mp3';
+                      const mime = ({mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',wav:'audio/wav',ogg:'audio/ogg'} as Record<string,string>)[ext];
+                      const blob = raw.slice(0, raw.size, mime);
                       if (!blob.size) throw new Error('Empty audio');
                       await saveOfflineAudio(item, blob);
                       restored++;
@@ -225,7 +228,7 @@ export const DownloadsScreen: React.FC = () => {
               if (file.size > 10 * 1024 * 1024) throw new Error('Dosya çok büyük');
               const backup = JSON.parse(await file.text());
               if (backup.version !== 1 || !backup.data || typeof backup.data !== 'object') throw new Error('Geçersiz yedek');
-              const allowed = new Set(['amp_categories_v2','amp_fav_tracks_v1','amp_fav_artists_v1','amp_fav_surahs_v1','amp_fav_reciters_v1','amp_playlists_v1','amp_recent_v1','amp_resume_v1','amp_dl_settings_v1','amp_eq_settings_v1:dsp-v2','amp_reciter_v1','amp_catalog_tracks_v2']);
+              const allowed = new Set(['amp_categories_v2','amp_fav_tracks_v1','amp_fav_artists_v1','amp_fav_surahs_v1','amp_fav_reciters_v1','amp_playlists_v1','amp_recent_v1','amp_resume_v1','amp_dl_settings_v1','amp_eq_settings_v1','amp_eq_settings_v1:dsp-v2','amp_play_counts_v1','amp_search_history_v1','amp_day_mode_v1','amp_reciter_v1','amp_catalog_tracks_v2']);
               const entries = Object.entries(backup.data).filter(([k]) => allowed.has(k));
               if (!entries.length) throw new Error('Kayıt yok');
               for (const [,v] of entries) { if (typeof v !== 'string') throw new Error('Geçersiz kayıt'); JSON.parse(v); }
@@ -291,8 +294,10 @@ export const DownloadsScreen: React.FC = () => {
                   <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-[#8C887F]">
                     {formatBytesGb(rec.sizeBytes)}
                   </span>
+                  <button type="button" disabled={bulkBusy || zipBusy} onClick={() => void backupTrack(rec.contentId).catch(() => setBackupMessage('Dosya yedeklenemedi.'))} title="Telefona yedekle" aria-label="Telefona yedekle" className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#D4AF37]"><Download className="w-4 h-4" /></button>
                   <button
                     type="button"
+                    disabled={bulkBusy || zipBusy}
                     onClick={() => void removeDownload(rec.contentId)}
                     title="Kullanıcı izniyle arşivden sil"
                     aria-label={`${rec.item.title} kaydını sil`}
