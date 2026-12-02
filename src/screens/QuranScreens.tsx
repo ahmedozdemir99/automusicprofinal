@@ -477,6 +477,7 @@ export const QuranHubScreen: React.FC<{ initialShowReciters?: boolean }> = ({
                     <button
                       type="button"
                       onClick={() => void triggerDownload(mediaItem, true)}
+                      disabled={dl?.status === 'downloading'}
                       title={isDownloaded ? 'Çevrimdışı kayıtlı' : 'Çevrimdışı indir'}
                       aria-label={`${surah.nameTr} indir`}
                       className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${
@@ -504,6 +505,23 @@ export const QuranHubScreen: React.FC<{ initialShowReciters?: boolean }> = ({
                     </button>
                   </div>
                 </div>
+
+                {dl?.status === 'downloading' ? (
+                  <div className="px-4 pb-3 space-y-1" role="status">
+                    <div className="flex justify-between gap-2 text-xs text-[#D4AF37]">
+                      <span>{dl.progress >= 99 ? 'Arşive kaydediliyor…' : dl.progress > 0 ? 'İndiriliyor…' : 'Bağlanıyor / boyut bilinmiyor…'}</span>
+                      <span>{dl.progress > 0 ? '%' + dl.progress : ''}</span>
+                    </div>
+                    <div role="progressbar" aria-label={surah.nameTr + ' indirme'} aria-valuenow={dl.progress || undefined} className="h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div className={'h-full rounded-full bg-[#D4AF37] transition-all ' + (!dl.progress ? 'animate-pulse w-1/3' : '')} style={dl.progress ? {width: dl.progress + '%'} : undefined} />
+                    </div>
+                  </div>
+                ) : dl?.status === 'error' || dl?.status === 'paused_low_storage' ? (
+                  <div className="px-4 pb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-300" role="status">
+                    <span>{dl.errorMessage || 'İndirme tamamlanamadı.'}</span>
+                    <button type="button" className="rounded-lg border border-[#D4AF37]/40 px-3 py-2" onClick={() => void triggerDownload(mediaItem, true)}>Tekrar dene</button>
+                  </div>
+                ) : isDownloaded ? <p className="px-4 pb-3 text-xs text-[#D4AF37]">✓ Çevrimdışı hazır</p> : null}
 
                 {/* Accordion Inline Drawer for Surah Details & Quick Actions */}
                 {isExpanded && (
