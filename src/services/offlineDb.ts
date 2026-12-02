@@ -1,5 +1,40 @@
 import { DownloadRecord, MediaItem } from '../types/media';
 
+type NativeFolder = {
+  isAvailable(): boolean;
+  hasAccess(): boolean;
+  requestAccess(): Promise<{success:boolean}>;
+  getAccessUri(): string;
+  stat(path:string): {ok:boolean;size?:number};
+  writeBytes(path:string, data:string, offset:number, mode:'truncate'|'patch'): {ok:boolean;bytesWritten?:number};
+  writeText(path:string, data:string): boolean;
+};
+export function nativeFolder(): NativeFolder | undefined {
+  const fs = (window as unknown as {WebToApkFS?:NativeFolder}).WebToApkFS;
+  return fs?.isAvailable() ? fs : undefined;
+}
+export async function backupNativeAudio(item:MediaItem, blob:Blob): Promise<boolean> {
+  const fs = nativeFolder();
+  if (!fs?.hasAccess()) return false;
+  const ext = ({MP3:'mp3',AAC:'m4a',FLAC:'flac',WAV:'wav',OGG:'ogg'} as Record<string,string>)[item.format] || 'mp3';
+  const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(item.contentId)))).map(b=>b.toString(16).padStart(2,'0')).join('');
+  const name = (item.artistName+' - '+item.title).replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,100)+'-'+id+'.'+ext;
+  const existing = fs.stat(name);
+  if (!existing.ok || existing.size !== blob.size) {
+    for(let offset=0;offset<blob.size;offset+=512*1024) {
+      const bytes = new Uint8Array(await blob.slice(offset,offset+512*1024).arrayBuffer());
+      let binary='';
+      for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+      const result=fs.writeBytes(name,btoa(binary),offset,offset===0?'truncate':'patch');
+      if(!result.ok || result.bytesWritten!==bytes.length) throw new Error('Telefon dosyası yazılamadı.');
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+  }
+  if(fs.stat(name).size!==blob.size) throw new Error('Telefon dosyası doğrulanamadı.');
+  if(!fs.writeText(name+'.json',JSON.stringify({item,name,sizeBytes:blob.size}))) throw new Error('Arşiv bilgisi yazılamadı.');
+  return true;
+}
+
 const DB_NAME = 'AutoMusicProArchiveDB';
 const DB_VERSION = 1;
 const STORE_AUDIO = 'audio_archive';
@@ -58,6 +93,7 @@ export async function getOfflineAudioBlob(contentId: string): Promise<Blob | nul
 
 export async function saveOfflineAudio(item: MediaItem, blob: Blob): Promise<DownloadRecord> {
   if (blob.size === 0) throw new Error('Boş ses dosyası arşivlenemez.');
+  if (nativeFolder()?.hasAccess()) { try { await backupNativeAudio(item, blob); } catch (error) { console.warn('Telefon yedeği başarısız:', error); window.dispatchEvent(new CustomEvent('amp-native-backup-failed')); } }
   const db = await openDb();
   const entry: StoredAudioEntry = {
     contentId: item.contentId,
