@@ -24,7 +24,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TrackRow } from '../components/TrackRow';
 import { useAutoMusic } from '../context/AutoMusicContext';
 import { EQ_FREQ_LABELS, EQ_FREQUENCIES, EQ_PRESETS, sharedAudioEngine } from '../services/audioEngine';
-import { formatBytesGb } from '../services/offlineDb';
+import { getOfflineAudioBlob, saveOfflineAudio, hasOfflineAudio, formatBytesGb } from '../services/offlineDb';
 import { EqPresetId } from '../types/media';
 
 // ============================================================
@@ -37,9 +37,91 @@ export const DownloadsScreen: React.FC = () => {
     storageEstimate,
     playQueue,
     removeDownload,
+    importLocalAudioFiles,
+    categories,
     navigate,
   } = useAutoMusic();
 
+  const [backupMessage, setBackupMessage] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkBackup = async () => {
+    if (bulkBusy) return;
+    type Folder = { getFileHandle(name: string, options: {create: boolean}): Promise<{createWritable(): Promise<{write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void>}>}> };
+    const picker = (window as unknown as {showDirectoryPicker?: (options: {mode: string}) => Promise<Folder>}).showDirectoryPicker;
+    if (!picker) { setBackupMessage('Bu tarayıcı klasöre toplu yazmayı desteklemiyor. Toplu ZIP yedeklemeyi kullanın.'); return; }
+    setBulkBusy(true);
+    let done = 0, failed = 0;
+    try {
+      const folder = await picker.call(window, {mode:'readwrite'});
+      for (const record of downloads) {
+        try {
+          const blob = await getOfflineAudioBlob(record.contentId);
+          if (!blob) throw new Error('missing');
+          const ext = ({MP3:'mp3', AAC:'m4a', FLAC:'flac', WAV:'wav', OGG:'ogg'} as Record<string,string>)[record.item.format] || 'mp3';
+          let hash = 2166136261;
+          for (const ch of record.contentId) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+          const name = (record.item.artistName + ' - ' + record.item.title).replace(/[\\/:*?"<>|]/g,'_').slice(0,120) + '-' + (hash >>> 0).toString(16) + '.' + ext;
+          const handle = await folder.getFileHandle(name, {create:true});
+          const writer = await handle.createWritable();
+          try { await writer.write(blob); await writer.close(); } catch (err) { await writer.abort().catch(() => {}); throw err; }
+          done++;
+        } catch { failed++; }
+        setBackupMessage(done + ' yedeklendi, ' + failed + ' başarısız / ' + downloads.length);
+      }
+      setBackupMessage('Yedekleme tamamlandı: ' + done + ' dosya, ' + failed + ' başarısız. Telefon klasörünü kontrol edin.');
+    } catch { setBackupMessage('Klasör seçilemedi veya yazma izni verilmedi.'); }
+    finally { setBulkBusy(false); }
+  };
+  const [restoreCategory, setRestoreCategory] = useState('');
+  const [zipCursor, setZipCursor] = useState(0);
+  const [zipBusy, setZipBusy] = useState(false);
+  const backupZipPart = async () => {
+    if (zipBusy || zipCursor >= downloads.length) return;
+    setZipBusy(true);
+    try {
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      const maxBytes = 64 * 1024 * 1024;
+      let bytes = 0, next = zipCursor, count = 0, missing = 0;
+      const manifest = [];
+      while (next < downloads.length) {
+        const record = downloads[next];
+        if (count && bytes + record.sizeBytes > maxBytes) break;
+        const blob = await getOfflineAudioBlob(record.contentId);
+        if (!blob) { missing++; next++; continue; }
+        if (count && bytes + blob.size > maxBytes) break;
+        const ext = ({MP3:'mp3',AAC:'m4a',FLAC:'flac',WAV:'wav',OGG:'ogg'} as Record<string,string>)[record.item.format] || 'mp3';
+        const name = String(next + 1) + '-' + (record.item.artistName + ' - ' + record.item.title).replace(/[\\/:*?"<>|]/g,'_').slice(0,120) + '.' + ext;
+        zip.file(name, await blob.arrayBuffer());
+        manifest.push({name, item:record.item});
+        bytes += blob.size; count++; next++;
+        if (bytes >= maxBytes) break;
+      }
+      if (count) {
+        zip.file('manifest.json', JSON.stringify(manifest));
+        const output = await zip.generateAsync({type:'blob',compression:'STORE'});
+        saveFile(output, 'AutoMusicPro-' + (zipCursor + 1) + '-' + next + '.zip');
+      }
+      setZipCursor(next);
+      setBackupMessage(next + '/' + downloads.length + ' kayıt işlendi; bu parçada ' + missing + ' eksik. ZIP dosyasını İndirilenler klasöründe doğrulayın.');
+    } catch { setBackupMessage('ZIP hazırlanamadı. Boş alanı kontrol edip yeniden deneyin.'); }
+    finally { setZipBusy(false); }
+  };
+  const saveFile = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const backupTrack = async (id: string) => {
+    const record = downloads.find(d => d.contentId === id);
+    const blob = await getOfflineAudioBlob(id);
+    if (!record || !blob) { setBackupMessage('Ses dosyası bulunamadı.'); return; }
+    const ext = ({ MP3: 'mp3', AAC: 'm4a', FLAC: 'flac', WAV: 'wav', OGG: 'ogg' } as Record<string,string>)[record.item.format] || 'mp3';
+    saveFile(blob, (record.item.artistName + ' - ' + record.item.title).replace(/[\\/:*?"<>|]/g, '_').slice(0,160) + '.' + ext);
+    setBackupMessage('Dosya indirme isteği gönderildi. İndirilenler klasörünü kontrol edin.');
+  };
   const activeList = Object.values(downloadProgressMap);
   const downloadedItems = downloads.map((d) => d.item);
 
@@ -73,6 +155,97 @@ export const DownloadsScreen: React.FC = () => {
           </button>
         </div>
       </div>
+      <section className="p-4 rounded-2xl bg-[#121216] border border-white/10 space-y-3">
+        <h2 className="font-semibold">Telefon arşivi ve kurtarma</h2>
+        <p className="text-xs text-[#9B978E]">Tarayıcı arşivi Chrome sıfırlamasında silinebilir. Her kaydın yanındaki indirme düğmesiyle gerçek ses dosyasını telefonunuza yedekleyin.</p>
+        <button type="button" disabled={bulkBusy || downloads.length === 0} onClick={() => void bulkBackup()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{bulkBusy ? 'Yedekleniyor…' : 'Tüm sesleri telefon klasörüne yedekle'}</button>
+        <button type="button" disabled={zipBusy || bulkBusy || zipCursor >= downloads.length} onClick={() => void backupZipPart()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{zipBusy ? 'ZIP hazırlanıyor…' : zipCursor === 0 ? 'Toplu ZIP yedeklemeyi başlat' : 'Sonraki ZIP parçasını indir'}</button>
+        <p className="text-xs text-[#9B978E]">ZIP ilerlemesi: {zipCursor}/{downloads.length}. Yaklaşık 64 MB'lık parçalar halinde indirilir; her parça için düğmeye basın. Tek bir büyük ses dosyası sınırı aşabilir. ZIP dosyalarını telefonunuzda açarak sesleri içe aktarabilirsiniz.</p>
+        <button type="button" disabled={zipBusy} onClick={() => setZipCursor(0)} className="text-xs text-[#D4AF37]">ZIP yedeklemeyi baştan başlat</button>
+        <p className="text-xs text-[#9B978E]">Klasör erişimi destekleniyorsa dosyalar sırayla yazılır. Desteklenmiyorsa toplu ZIP kullanılabilir. Yedekleme sırasında uygulamayı açık tutun.</p>
+        <select className="bg-[#09090B] p-2 rounded-lg" value={restoreCategory} onChange={e => setRestoreCategory(e.target.value)}>
+          <option value="">İçe aktarma kategorisi seçin</option>
+          {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input type="file" multiple accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac" disabled={!restoreCategory} onChange={async e => {
+          const files = e.target.files;
+          if (!files) return;
+          try { const n = await importLocalAudioFiles(files, restoreCategory); setBackupMessage(n + ' dosya içe aktarıldı.'); }
+          catch { setBackupMessage('İçe aktarma tamamlanamadı; boş alanı kontrol edin.'); }
+        }} />
+        <button type="button" className="block text-[#D4AF37] text-sm" onClick={() => {
+          const data: Record<string,string> = {};
+          for (let i=0;i<localStorage.length;i++) { const k=localStorage.key(i); if(k && k.startsWith('amp_')) data[k]=localStorage.getItem(k) || ''; }
+          saveFile(new Blob([JSON.stringify({version:1,data})], {type:'application/json'}), 'AutoMusicPro-yedek.json');
+        }}>Çalma listeleri ve ayarları yedekle (JSON)</button>
+        <label className="block text-sm text-[#D4AF37]">
+          ZIP ses yedeklerini topluca geri yükle
+          <input className="block mt-2 text-xs" type="file" multiple accept=".zip,application/zip" onChange={async e => {
+            const files = Array.from(e.target.files || []);
+            if (!files.length || bulkBusy || zipBusy) return;
+            setBulkBusy(true);
+            let restored = 0, skipped = 0, failed = 0;
+            try {
+              const {default: JSZip} = await import('jszip');
+              for (const file of files) {
+                try {
+                  if (file.size > 256 * 1024 * 1024) throw new Error('ZIP too large');
+                  const zip = await JSZip.loadAsync(file);
+                  const manifestFile = zip.file('manifest.json');
+                  if (!manifestFile) throw new Error('Missing manifest');
+                  const entries = JSON.parse(await manifestFile.async('string'));
+                  if (!Array.isArray(entries) || entries.length > 20000) throw new Error('Invalid manifest');
+                  for (const entry of entries) {
+                    try {
+                      const item = entry.item;
+                      if (!item || typeof item.contentId !== 'string' || typeof item.title !== 'string' || typeof item.categoryId !== 'string' || !item.downloadAllowed || typeof entry.name !== 'string') throw new Error('Invalid item');
+                      if (await hasOfflineAudio(item.contentId)) { skipped++; continue; }
+                      const audio = zip.file(entry.name);
+                      if (!audio || !/\.(mp3|m4a|aac|flac|wav|ogg)$/i.test(entry.name)) throw new Error('Missing audio');
+                      const blob = await audio.async('blob');
+                      if (!blob.size) throw new Error('Empty audio');
+                      await saveOfflineAudio(item, blob);
+                      restored++;
+                    } catch { failed++; }
+                    setBackupMessage(restored + ' geri yüklendi, ' + skipped + ' zaten mevcut, ' + failed + ' hata');
+                  }
+                } catch { failed++; }
+              }
+              setBackupMessage('Geri yükleme: ' + restored + ' yeni, ' + skipped + ' mevcut, ' + failed + ' hata. Listeyi yenilemek için sayfayı yeniden açın.');
+            } catch { setBackupMessage('ZIP geri yükleme başlatılamadı.'); }
+            finally { setBulkBusy(false); }
+          }} />
+        </label>
+        <label className="block text-sm text-[#D4AF37]">
+          Çalma listeleri ve ayarları geri yükle (JSON)
+          <input className="block mt-2 text-xs" type="file" accept=".json,application/json" onChange={async e => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+              if (file.size > 10 * 1024 * 1024) throw new Error('Dosya çok büyük');
+              const backup = JSON.parse(await file.text());
+              if (backup.version !== 1 || !backup.data || typeof backup.data !== 'object') throw new Error('Geçersiz yedek');
+              const allowed = new Set(['amp_categories_v2','amp_fav_tracks_v1','amp_fav_artists_v1','amp_fav_surahs_v1','amp_fav_reciters_v1','amp_playlists_v1','amp_recent_v1','amp_resume_v1','amp_dl_settings_v1','amp_eq_settings_v1:dsp-v2','amp_reciter_v1','amp_catalog_tracks_v2']);
+              const entries = Object.entries(backup.data).filter(([k]) => allowed.has(k));
+              if (!entries.length) throw new Error('Kayıt yok');
+              for (const [,v] of entries) { if (typeof v !== 'string') throw new Error('Geçersiz kayıt'); JSON.parse(v); }
+              if (!window.confirm('Yedekteki ayarlar ve listeler mevcut kayıtların üzerine yazılacak. Devam edilsin mi?')) return;
+              const previous = entries.map(([k]) => [k, localStorage.getItem(k)] as const);
+              try { for (const [k,v] of entries) localStorage.setItem(k, v as string); }
+              catch (err) { for (const [k,v] of previous) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k,v); } throw err; }
+              window.location.reload();
+            } catch { setBackupMessage('Yedek geri yüklenemedi. Geçerli AutoMusicPro JSON dosyası seçin.'); }
+          }} />
+        </label>
+        <button type="button" className="block text-sm text-[#D4AF37]" onClick={async () => {
+          try {
+            const granted = await navigator.storage?.persist?.();
+            setBackupMessage(granted ? 'Kalıcı tarayıcı depolaması etkin. Chrome sıfırlaması yine verileri silebilir.' : 'Tarayıcı kalıcı depolama izni vermedi. Telefon yedeği kullanın.');
+          } catch { setBackupMessage('Kalıcı depolama izni alınamadı.'); }
+        }}>Kalıcı tarayıcı depolaması iste</button>
+        {backupMessage && <p role="status" className="text-xs">{backupMessage}</p>}
+      </section>
+
 
       {/* Active Downloads Progress */}
       {activeList.length > 0 && (
