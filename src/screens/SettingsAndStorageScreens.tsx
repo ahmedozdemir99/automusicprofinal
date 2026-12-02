@@ -24,7 +24,8 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TrackRow } from '../components/TrackRow';
 import { useAutoMusic } from '../context/AutoMusicContext';
 import { EQ_FREQ_LABELS, EQ_FREQUENCIES, EQ_PRESETS, sharedAudioEngine } from '../services/audioEngine';
-import { nativeFolder, backupNativeAudio, getOfflineAudioBlob, saveOfflineAudio, hasOfflineAudio, formatBytesGb } from '../services/offlineDb';
+import { backupFolderAudio, chooseBackupFolder, directoryPicker, isBackupMetadataFile, readFolderBackup } from '../services/folderBackup';
+import { nativeFolder, backupNativeAudio, getBackupFolder, setBackupFolder, getOfflineAudioBlob, saveOfflineAudio, hasOfflineAudio, formatBytesGb } from '../services/offlineDb';
 import { EqPresetId } from '../types/media';
 
 // ============================================================
@@ -37,76 +38,102 @@ export const DownloadsScreen: React.FC = () => {
     storageEstimate,
     playQueue,
     removeDownload,
+    refreshStorageStats,
     importLocalAudioFiles,
     categories,
     navigate,
   } = useAutoMusic();
 
   const [backupMessage, setBackupMessage] = useState('');
+  const [folderName, setFolderName] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const androidFolder = nativeFolder();
+  const canWriteFolder = Boolean(androidFolder || directoryPicker());
+
   useEffect(() => {
-    const failed = () => setBackupMessage('Telefon klasörüne yazılamadı; uygulama arşivini ve klasör iznini kontrol edin.');
-    window.addEventListener('amp-native-backup-failed', failed);
-    return () => window.removeEventListener('amp-native-backup-failed', failed);
+    void getBackupFolder().then((folder) => setFolderName(folder?.name ?? '')).catch(() => {});
+    const failed = () => setBackupMessage('Yeni kayıt uygulama arşivinde. Cihaz yedeği yazılamadı. Klasörü yeniden bağlayın.');
+    window.addEventListener('amp-folder-backup-failed', failed);
+    return () => window.removeEventListener('amp-folder-backup-failed', failed);
   }, []);
-  const connectNativeFolder = async () => {
-    const fs = nativeFolder();
-    if (!fs) { setBackupMessage('Bu sürüm AppMint SAF desteği sunmuyor.'); return; }
+
+  const connectBackupFolder = async () => {
     setBulkBusy(true);
     try {
-      if (!fs.hasAccess() && !(await fs.requestAccess()).success) return;
-      let done=0, failed=0;
-      for (const record of downloads) {
-        try {
-          const blob=await getOfflineAudioBlob(record.contentId);
-          if (!blob || !await backupNativeAudio(record.item,blob)) throw new Error('missing');
-          done++;
-        } catch { failed++; }
-        setBackupMessage(done+' telefon yedeği, '+failed+' hata / '+downloads.length);
+      let folder: FileSystemDirectoryHandle | undefined;
+      if (androidFolder) {
+        if (!androidFolder.hasAccess() && !(await androidFolder.requestAccess()).success) return;
+      } else {
+        folder = await chooseBackupFolder();
+        await setBackupFolder(folder);
+        setFolderName(folder.name);
       }
-      setBackupMessage('Klasör: '+decodeURIComponent(fs.getAccessUri())+' — '+done+' yedeklendi, '+failed+' hata. Yeni kayıtlar otomatik yedeklenir.');
-    } catch { setBackupMessage('Telefon klasörü bağlanamadı.'); }
-    finally { setBulkBusy(false); }
-  };
-  const bulkBackup = async () => {
-    if (bulkBusy) return;
-    type Folder = { getFileHandle(name: string, options: {create: boolean}): Promise<{createWritable(): Promise<{write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void>}>}> };
-    const picker = (window as unknown as {showDirectoryPicker?: (options: {mode: string}) => Promise<Folder>}).showDirectoryPicker;
-    if (!picker) { setBackupMessage('Bu tarayıcı klasöre toplu yazmayı desteklemiyor. Toplu ZIP yedeklemeyi kullanın.'); return; }
-    setBulkBusy(true);
-    let done = 0, failed = 0;
-    try {
-      const folder = await picker.call(window, {mode:'readwrite'});
+
+      let copied = 0;
+      let failed = 0;
       for (const record of downloads) {
         try {
           const blob = await getOfflineAudioBlob(record.contentId);
-          if (!blob) throw new Error('missing');
-          const ext = ({MP3:'mp3', AAC:'m4a', FLAC:'flac', WAV:'wav', OGG:'ogg'} as Record<string,string>)[record.item.format] || 'mp3';
-          let hash = 2166136261;
-          for (const ch of record.contentId) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
-          const name = (record.item.artistName + ' - ' + record.item.title).replace(/[\\/:*?"<>|]/g,'_').slice(0,120) + '-' + (hash >>> 0).toString(16) + '.' + ext;
-          const handle = await folder.getFileHandle(name, {create:true});
-          const writer = await handle.createWritable();
-          try { await writer.write(blob); await writer.close(); } catch (err) { await writer.abort().catch(() => {}); throw err; }
-          done++;
-        } catch { failed++; }
-        setBackupMessage(done + ' yedeklendi, ' + failed + ' başarısız / ' + downloads.length);
+          if (!blob) throw new Error('Ses bulunamadı.');
+          if (folder) await backupFolderAudio(folder, record.item, blob);
+          else if (!(await backupNativeAudio(record.item, blob))) throw new Error('Klasör erişimi yok.');
+          copied++;
+        } catch {
+          failed++;
+        }
+        setBackupMessage(`${copied + failed}/${downloads.length} kayıt işlendi.`);
       }
-      setBackupMessage('Yedekleme tamamlandı: ' + done + ' dosya, ' + failed + ' başarısız. Telefon klasörünü kontrol edin.');
-    } catch { setBackupMessage('Klasör seçilemedi veya yazma izni verilmedi.'); }
-    finally { setBulkBusy(false); }
+      setBackupMessage(`${copied} kayıt cihaz klasörüne yedeklendi.${failed ? ` ${failed} kayıt yazılamadı.` : ''} Yeni kayıtlar da bu klasöre kopyalanır.`);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setBackupMessage('Klasöre yazma izni alınamadı. ZIP yedeğini kullanabilirsiniz.');
+      }
+    } finally {
+      setBulkBusy(false);
+    }
   };
+
+  const restoreFolder = async (files: File[]) => {
+    const metadataFiles = files.filter(isBackupMetadataFile);
+    if (!metadataFiles.length) {
+      setBackupMessage('Bu klasörde AutoMusic Pro yedeği bulunamadı. Eski ses dosyalarını “Ses dosyası içe aktar” bölümünden ekleyebilirsiniz.');
+      return;
+    }
+    const filesByPath = new Map(files.map((file) => [file.webkitRelativePath || file.name, file]));
+    setBulkBusy(true);
+    let restored = 0;
+    let skipped = 0;
+    let failed = 0;
+    try {
+      for (const metadata of metadataFiles) {
+        try {
+          const { item, blob } = await readFolderBackup(metadata, filesByPath);
+          if (await saveOfflineAudio(item, blob, true)) restored++;
+          else skipped++;
+        } catch {
+          failed++;
+        }
+        setBackupMessage(`${restored + skipped + failed}/${metadataFiles.length} kayıt işlendi.`);
+      }
+      await refreshStorageStats();
+      setBackupMessage(`${restored} kayıt geri yüklendi, ${skipped} zaten mevcut, ${failed} okunamadı.`);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const [restoreCategory, setRestoreCategory] = useState('');
   const [zipCursor, setZipCursor] = useState(0);
   const [zipBusy, setZipBusy] = useState(false);
   const backupZipPart = async () => {
-    if (zipBusy || zipCursor >= downloads.length) return;
+    if (zipBusy || !downloads.length) return;
+    const start = zipCursor >= downloads.length ? 0 : zipCursor;
     setZipBusy(true);
     try {
       const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const maxBytes = 64 * 1024 * 1024;
-      let bytes = 0, next = zipCursor, count = 0, missing = 0;
+      let bytes = 0, next = start, count = 0, missing = 0;
       const manifest = [];
       while (next < downloads.length) {
         const record = downloads[next];
@@ -124,7 +151,7 @@ export const DownloadsScreen: React.FC = () => {
       if (count) {
         zip.file('manifest.json', JSON.stringify(manifest));
         const output = await zip.generateAsync({type:'blob',compression:'STORE'});
-        saveFile(output, 'AutoMusicPro-' + (zipCursor + 1) + '-' + next + '.zip');
+        saveFile(output, 'AutoMusicPro-' + (start + 1) + '-' + next + '.zip');
       }
       setZipCursor(next);
       setBackupMessage(next + '/' + downloads.length + ' kayıt işlendi; bu parçada ' + missing + ' eksik. ZIP dosyasını İndirilenler klasöründe doğrulayın.');
@@ -180,33 +207,39 @@ export const DownloadsScreen: React.FC = () => {
         </div>
       </div>
       <section className="p-4 rounded-2xl bg-[#121216] border border-white/10 space-y-3">
-        <h2 className="font-semibold">Telefon arşivi ve kurtarma</h2>
-        <button type="button" disabled={bulkBusy || zipBusy} onClick={() => void connectNativeFolder()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm">Android müzik klasörünü bağla ve arşivi yedekle</button>
-        <p className="text-xs text-[#9B978E]">Tarayıcı arşivi Chrome sıfırlamasında silinebilir. Her kaydın yanındaki indirme düğmesiyle gerçek ses dosyasını telefonunuza yedekleyin.</p>
-        <button type="button" disabled={bulkBusy || zipBusy || downloads.length === 0} onClick={() => void bulkBackup()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{bulkBusy ? 'Yedekleniyor…' : 'Tüm sesleri telefon klasörüne yedekle'}</button>
-        <button type="button" disabled={zipBusy || bulkBusy || zipCursor >= downloads.length} onClick={() => void backupZipPart()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{zipBusy ? 'ZIP hazırlanıyor…' : zipCursor === 0 ? 'Toplu ZIP yedeklemeyi başlat' : 'Sonraki ZIP parçasını indir'}</button>
-        <p className="text-xs text-[#9B978E]">ZIP ilerlemesi: {zipCursor}/{downloads.length}. Yaklaşık 64 MB'lık parçalar halinde indirilir; her parça için düğmeye basın. Tek bir büyük ses dosyası sınırı aşabilir. ZIP dosyalarını telefonunuzda açarak sesleri içe aktarabilirsiniz.</p>
-        <button type="button" disabled={zipBusy} onClick={() => setZipCursor(0)} className="text-xs text-[#D4AF37]">ZIP yedeklemeyi baştan başlat</button>
-        <p className="text-xs text-[#9B978E]">Klasör erişimi destekleniyorsa dosyalar sırayla yazılır. Desteklenmiyorsa toplu ZIP kullanılabilir. Yedekleme sırasında uygulamayı açık tutun.</p>
-        <select className="bg-[#09090B] p-2 rounded-lg" value={restoreCategory} onChange={e => setRestoreCategory(e.target.value)}>
-          <option value="">İçe aktarma kategorisi seçin</option>
-          {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <input type="file" multiple accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac" disabled={!restoreCategory} onChange={async e => {
-          const files = e.target.files;
-          if (!files) return;
-          try { const n = await importLocalAudioFiles(files, restoreCategory); setBackupMessage(n + ' dosya içe aktarıldı.'); }
-          catch { setBackupMessage('İçe aktarma tamamlanamadı; boş alanı kontrol edin.'); }
-        }} />
-        <button type="button" className="block text-[#D4AF37] text-sm" onClick={() => {
-          const data: Record<string,string> = {};
-          for (let i=0;i<localStorage.length;i++) { const k=localStorage.key(i); if(k && k.startsWith('amp_')) data[k]=localStorage.getItem(k) || ''; }
-          saveFile(new Blob([JSON.stringify({version:1,data})], {type:'application/json'}), 'AutoMusicPro-yedek.json');
-        }}>Çalma listeleri ve ayarları yedekle (JSON)</button>
+        <h2 className="font-semibold">Cihaz yedeği</h2>
+        <p className="text-sm text-[#9B978E]">Müziği tarayıcı dışında saklayın. Tarayıcı sıfırlandıktan sonra aynı klasörü veya ZIP yedeğini seçerek kayıtları geri yükleyin.</p>
+        {folderName && <p className="text-sm text-[#E5C158]">Yedek klasörü: {folderName}</p>}
+        <div className="flex flex-wrap gap-2">
+          {canWriteFolder && (
+            <button type="button" disabled={bulkBusy || zipBusy} onClick={() => void connectBackupFolder()}
+              className="rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">
+              {folderName ? 'Klasörü yeniden bağla ve yedekle' : 'Yedek klasörünü bağla'}
+            </button>
+          )}
+          <label className={`rounded-lg border border-white/20 px-4 py-2 text-sm focus-within:ring-2 focus-within:ring-[#D4AF37] ${bulkBusy || zipBusy ? 'opacity-40' : 'cursor-pointer'}`}>
+            Klasörden geri yükle
+            <input type="file" multiple disabled={bulkBusy || zipBusy} className="sr-only"
+              ref={(input) => { input?.setAttribute('webkitdirectory', ''); }}
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = '';
+                if (files.length) void restoreFolder(files);
+              }} />
+          </label>
+        </div>
+        <details open={!canWriteFolder || undefined} className="space-y-3">
+          <summary className="cursor-pointer text-sm text-[#E5C158]">ZIP yedeği</summary>
+          <button type="button" disabled={zipBusy || bulkBusy || downloads.length === 0}
+            onClick={() => void backupZipPart()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">
+            {zipBusy ? 'ZIP hazırlanıyor…' : zipCursor > 0 && zipCursor < downloads.length ? 'Sonraki ZIP parçasını indir' : 'ZIP yedeği indir'}
+          </button>
+          {zipCursor > 0 && <p className="text-sm text-[#9B978E]">ZIP ilerlemesi: {zipCursor}/{downloads.length} kayıt.</p>}
         <label className="block text-sm text-[#D4AF37]">
           ZIP ses yedeklerini topluca geri yükle
           <input className="block mt-2 text-xs" type="file" multiple accept=".zip,application/zip" onChange={async e => {
             const files = Array.from(e.target.files || []);
+            e.currentTarget.value = '';
             if (!files.length || bulkBusy || zipBusy) return;
             setBulkBusy(true);
             let restored = 0, skipped = 0, failed = 0;
@@ -232,18 +265,35 @@ export const DownloadsScreen: React.FC = () => {
                       const mime = ({mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',wav:'audio/wav',ogg:'audio/ogg'} as Record<string,string>)[ext];
                       const blob = raw.slice(0, raw.size, mime);
                       if (!blob.size) throw new Error('Empty audio');
-                      await saveOfflineAudio(item, blob);
-                      restored++;
+                      if (await saveOfflineAudio(item, blob, true)) restored++;
+                      else skipped++;
                     } catch { failed++; }
                     setBackupMessage(restored + ' geri yüklendi, ' + skipped + ' zaten mevcut, ' + failed + ' hata');
                   }
                 } catch { failed++; }
               }
-              setBackupMessage('Geri yükleme: ' + restored + ' yeni, ' + skipped + ' mevcut, ' + failed + ' hata. Listeyi yenilemek için sayfayı yeniden açın.');
+              await refreshStorageStats();
+              setBackupMessage(`${restored} kayıt geri yüklendi, ${skipped} zaten mevcut, ${failed} okunamadı.`);
             } catch { setBackupMessage('ZIP geri yükleme başlatılamadı.'); }
             finally { setBulkBusy(false); }
           }} />
         </label>
+        </details>
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-sm text-[#E5C158]">Ses dosyası içe aktar</summary>
+        <select className="bg-[#09090B] p-2 rounded-lg" value={restoreCategory} onChange={e => setRestoreCategory(e.target.value)}>
+          <option value="">İçe aktarma kategorisi seçin</option>
+          {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input type="file" multiple accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac" disabled={!restoreCategory} onChange={async e => {
+          const files = e.target.files;
+          if (!files) return;
+          try { const n = await importLocalAudioFiles(files, restoreCategory); setBackupMessage(n + ' dosya içe aktarıldı.'); }
+          catch { setBackupMessage('İçe aktarma tamamlanamadı; boş alanı kontrol edin.'); }
+        }} />
+        </details>
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-sm text-[#E5C158]">Eski ayar yedeği</summary>
         <label className="block text-sm text-[#D4AF37]">
           Çalma listeleri ve ayarları geri yükle (JSON)
           <input className="block mt-2 text-xs" type="file" accept=".json,application/json" onChange={async e => {
@@ -265,12 +315,7 @@ export const DownloadsScreen: React.FC = () => {
             } catch { setBackupMessage('Yedek geri yüklenemedi. Geçerli AutoMusicPro JSON dosyası seçin.'); }
           }} />
         </label>
-        <button type="button" className="block text-sm text-[#D4AF37]" onClick={async () => {
-          try {
-            const granted = await navigator.storage?.persist?.();
-            setBackupMessage(granted ? 'Kalıcı tarayıcı depolaması etkin. Chrome sıfırlaması yine verileri silebilir.' : 'Tarayıcı kalıcı depolama izni vermedi. Telefon yedeği kullanın.');
-          } catch { setBackupMessage('Kalıcı depolama izni alınamadı.'); }
-        }}>Kalıcı tarayıcı depolaması iste</button>
+        </details>
         {backupMessage && <p role="status" className="text-xs">{backupMessage}</p>}
       </section>
 

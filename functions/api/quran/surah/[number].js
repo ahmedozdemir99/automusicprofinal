@@ -7,8 +7,9 @@ async function getJson(url){
  return data.data;
 }
 export async function onRequestGet({params}){
- const number=Number(params.number);
- if(!Number.isInteger(number)||number<1||number>114)return json({error:"Geçersiz sure numarası"},400);
+ const rawNumber=String(params.number);
+ const number=Number(rawNumber);
+ if(!/^\d{1,3}$/.test(rawNumber)||number<1||number>114)return json({error:"Geçersiz sure numarası"},400);
  try{
   // Fetch editions independently: the multi-edition endpoint is not always available.
   const arabic=await getJson("https://api.alquran.cloud/v1/surah/"+number+"/quran-uthmani");

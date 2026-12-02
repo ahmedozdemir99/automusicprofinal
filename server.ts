@@ -17,6 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const production = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
 
 // Strict allowlist for verified open-licensed Quran and free legal audio CDNs (no open proxy)
 const EXACT_ALLOWED_AUDIO_HOSTS = new Set<string>([
@@ -70,8 +71,7 @@ function isAllowedAudioUrl(rawUrl: string, allowAudiusCdnRedirect = false): URL 
     if (
       /^[a-z0-9-]+\.audius\.co$/.test(host) ||
       /^audius-content-\d+\.figment\.io$/.test(host) ||
-      /^blockdaemon-audius-content-\d+\.bdnodes\.net$/.test(host) ||
-      /^cn\d*\.audius\./.test(host)
+      /^blockdaemon-audius-content-\d+\.bdnodes\.net$/.test(host)
     ) {
       return parsed;
     }
@@ -127,16 +127,19 @@ async function fetchWithSafeRedirects(
     currentUrl.hostname.toLowerCase() === 'audius.co';
 
   for (let i = 0; i <= maxRedirects; i++) {
-    const response = await fetch(currentUrl.toString(), {
-      method,
-      headers,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(15000),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new DOMException('Audio response timed out', 'TimeoutError')), 15_000);
+    let response: globalThis.Response;
+    try {
+      response = await fetch(currentUrl.toString(), { method, headers, redirect: 'manual', signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       if (!location) return response;
+      await response.body?.cancel().catch(() => {});
       const nextRaw = new URL(location, currentUrl).toString();
       const validatedNext = isAllowedAudioUrl(nextRaw, isAudiusOrigin);
       if (!validatedNext) {
@@ -593,8 +596,9 @@ async function startServer(): Promise<void> {
 
   // 3. Real Quran Surah Arabic + Turkish Diyanet Meal (api.alquran.cloud)
   app.get('/api/quran/surah/:number', async (req: Request, res: Response) => {
-    const num = Number.parseInt(String(req.params.number), 10);
-    if (!Number.isInteger(num) || num < 1 || num > 114) {
+    const rawNumber = String(req.params.number);
+    const num = Number(rawNumber);
+    if (!/^\d{1,3}$/.test(rawNumber) || num < 1 || num > 114) {
       res.status(400).json({ error: 'Geçersiz sure numarası (1-114 arası olmalıdır).' });
       return;
     }
@@ -949,6 +953,7 @@ async function startServer(): Promise<void> {
       const method = req.method === 'HEAD' ? 'HEAD' : 'GET';
       const upstream = await fetchWithSafeRedirects(validatedUrl, upstreamHeaders, method);
       if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel().catch(() => {});
         const msg =
           upstream.status === 403
             ? 'Ses kaynağı erişimi reddetti (HTTP 403).'
@@ -1063,8 +1068,15 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API adresi bulunamadı.' });
+  });
+  app.use('/ws', (_req: Request, res: Response) => {
+    res.status(426).json({ error: 'WebSocket bağlantısı gerekli.' });
+  });
+
   // Vite dev middleware vs production dist (HMR & WS disabled cleanly in middlewareMode)
-  if (process.env.NODE_ENV !== 'production') {
+  if (!production) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -1120,7 +1132,11 @@ export class ErrorOverlay extends HTMLElement {}
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response, next) => {
+      if (path.extname(req.path) || !req.accepts('html')) {
+        next();
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
