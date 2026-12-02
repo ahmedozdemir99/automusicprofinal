@@ -14,8 +14,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
-  // Automatically suppress when already running in standalone installed PWA mode
-  if (isInstalled) {
+  // Native Android wrappers are already installed applications.
+  const bridge = window as unknown as { WebToApk?: unknown; WebToApkFS?: unknown; AppMint?: unknown };
+  const isAndroidWrapper = Boolean(bridge.WebToApk || bridge.WebToApkFS || bridge.AppMint)
+    || /\bwv\b|AppMint|WebToApk/i.test(navigator.userAgent)
+    || location.protocol === 'file:';
+  if (isInstalled || isAndroidWrapper) {
     return null;
   }
 
