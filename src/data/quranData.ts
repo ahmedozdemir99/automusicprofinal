@@ -1,4 +1,4 @@
-import { repairTrackLabel } from './trackMetadata';
+import { repairTrackLabel } from './trackMetadata.ts';
 import type { MediaItem, Reciter, SurahInfo } from '../types/media.ts';
 
 // Verified HTTP 200 direct CDN endpoints for all 6 reciters (zero redirect hops)
