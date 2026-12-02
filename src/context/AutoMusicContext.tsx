@@ -866,23 +866,25 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
         [item.contentId]: {
           contentId: item.contentId,
           title: item.title,
-          progress: 2,
+          progress: 0,
           status: 'downloading',
         },
       }));
 
       let success = false;
       for (let attempt = 1; attempt <= 2; attempt++) {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 180000);
         try {
-          let response = await fetch(getProxiedAudioUrl(item.streamUrl));
+          let response = await fetch(getProxiedAudioUrl(item.streamUrl), { signal: controller.signal });
           if (!response.ok) {
             const fallbackUrl = getFallbackStreamUrl(item);
             if (fallbackUrl) {
-              response = await fetch(getProxiedAudioUrl(fallbackUrl));
+              response = await fetch(getProxiedAudioUrl(fallbackUrl), { signal: controller.signal });
             }
           }
           if (!response.ok && item.streamUrl) {
-            response = await fetch(item.streamUrl);
+            response = await fetch(item.streamUrl, { signal: controller.signal });
           }
           if (!response.ok) throw new Error('Ses dosyası indirilemedi.');
 
@@ -901,7 +903,7 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
               if (value) {
                 chunks.push(value);
                 received += value.length;
-                const pct = Math.min(99, Math.round((received / contentLength) * 100));
+                const pct = Math.min(98, Math.round((received / contentLength) * 100));
                 setDownloadProgressMap((prev) => ({
                   ...prev,
                   [item.contentId]: {
@@ -921,6 +923,8 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
           if (!blob.size || /^(text\/|application\/(json|xml|xhtml))/i.test(blob.type)) {
             throw new Error('Kaynak geçerli ses dosyası döndürmedi.');
           }
+          window.clearTimeout(timeout);
+          setDownloadProgressMap(prev => ({...prev, [item.contentId]: {contentId:item.contentId,title:item.title,progress:99,status:'downloading'}}));
           await saveOfflineAudio(item, blob);
           await refreshStorageStats();
 
@@ -954,7 +958,7 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
           if (attempt < 2) {
             await new Promise((r) => setTimeout(r, 1000));
           }
-        }
+        } finally { window.clearTimeout(timeout); }
       }
 
       if (!success) {
