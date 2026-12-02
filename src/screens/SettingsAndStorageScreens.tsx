@@ -24,7 +24,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TrackRow } from '../components/TrackRow';
 import { useAutoMusic } from '../context/AutoMusicContext';
 import { EQ_FREQ_LABELS, EQ_FREQUENCIES, EQ_PRESETS, sharedAudioEngine } from '../services/audioEngine';
-import { getOfflineAudioBlob, saveOfflineAudio, hasOfflineAudio, formatBytesGb } from '../services/offlineDb';
+import { nativeFolder, backupNativeAudio, getOfflineAudioBlob, saveOfflineAudio, hasOfflineAudio, formatBytesGb } from '../services/offlineDb';
 import { EqPresetId } from '../types/media';
 
 // ============================================================
@@ -44,6 +44,30 @@ export const DownloadsScreen: React.FC = () => {
 
   const [backupMessage, setBackupMessage] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  useEffect(() => {
+    const failed = () => setBackupMessage('Telefon klasörüne yazılamadı; uygulama arşivini ve klasör iznini kontrol edin.');
+    window.addEventListener('amp-native-backup-failed', failed);
+    return () => window.removeEventListener('amp-native-backup-failed', failed);
+  }, []);
+  const connectNativeFolder = async () => {
+    const fs = nativeFolder();
+    if (!fs) { setBackupMessage('Bu sürüm AppMint SAF desteği sunmuyor.'); return; }
+    setBulkBusy(true);
+    try {
+      if (!fs.hasAccess() && !(await fs.requestAccess()).success) return;
+      let done=0, failed=0;
+      for (const record of downloads) {
+        try {
+          const blob=await getOfflineAudioBlob(record.contentId);
+          if (!blob || !await backupNativeAudio(record.item,blob)) throw new Error('missing');
+          done++;
+        } catch { failed++; }
+        setBackupMessage(done+' telefon yedeği, '+failed+' hata / '+downloads.length);
+      }
+      setBackupMessage('Klasör: '+decodeURIComponent(fs.getAccessUri())+' — '+done+' yedeklendi, '+failed+' hata. Yeni kayıtlar otomatik yedeklenir.');
+    } catch { setBackupMessage('Telefon klasörü bağlanamadı.'); }
+    finally { setBulkBusy(false); }
+  };
   const bulkBackup = async () => {
     if (bulkBusy) return;
     type Folder = { getFileHandle(name: string, options: {create: boolean}): Promise<{createWritable(): Promise<{write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void>}>}> };
@@ -157,6 +181,7 @@ export const DownloadsScreen: React.FC = () => {
       </div>
       <section className="p-4 rounded-2xl bg-[#121216] border border-white/10 space-y-3">
         <h2 className="font-semibold">Telefon arşivi ve kurtarma</h2>
+        <button type="button" disabled={bulkBusy || zipBusy} onClick={() => void connectNativeFolder()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm">Android müzik klasörünü bağla ve arşivi yedekle</button>
         <p className="text-xs text-[#9B978E]">Tarayıcı arşivi Chrome sıfırlamasında silinebilir. Her kaydın yanındaki indirme düğmesiyle gerçek ses dosyasını telefonunuza yedekleyin.</p>
         <button type="button" disabled={bulkBusy || zipBusy || downloads.length === 0} onClick={() => void bulkBackup()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{bulkBusy ? 'Yedekleniyor…' : 'Tüm sesleri telefon klasörüne yedekle'}</button>
         <button type="button" disabled={zipBusy || bulkBusy || zipCursor >= downloads.length} onClick={() => void backupZipPart()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">{zipBusy ? 'ZIP hazırlanıyor…' : zipCursor === 0 ? 'Toplu ZIP yedeklemeyi başlat' : 'Sonraki ZIP parçasını indir'}</button>
