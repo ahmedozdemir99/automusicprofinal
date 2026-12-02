@@ -918,6 +918,9 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
             blob = await response.blob();
           }
 
+          if (!blob.size || /^(text\/|application\/(json|xml|xhtml))/i.test(blob.type)) {
+            throw new Error('Kaynak geçerli ses dosyası döndürmedi.');
+          }
           await saveOfflineAudio(item, blob);
           await refreshStorageStats();
 
@@ -1010,7 +1013,7 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
       if (activeDownloadIdsRef.current.has(item.contentId)) continue;
       try {
         await triggerDownload(item, false);
-        count++;
+        if (await hasOfflineAudio(item.contentId)) count++;
       } catch {
         // continue
       }
