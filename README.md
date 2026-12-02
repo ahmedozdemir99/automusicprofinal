@@ -13,6 +13,8 @@
 
 ## Kurulum ve Çalıştırma
 
+Node.js 22.18+ kullanın.
+
 ```bash
 # Bağımlılıkları yükleyin
 npm install
@@ -25,7 +27,7 @@ npm run dev
 
 # Üretim derlemesi ve başlatma
 npm run build
-NODE_ENV=production npm start
+npm start
 ```
 
 ## Ortam Değişkenleri
@@ -39,3 +41,9 @@ NODE_ENV=production npm start
 - **Android (Chrome / Edge)**: Uygulama içindeki **Uygulamayı Yükle** düğmesine dokunun veya tarayıcı menüsünden *Uygulamayı yükle / Ana ekrana ekle* seçeneğini seçin.
 - **iPhone / iPad (Safari)**: Alt menüdeki **Paylaş** düğmesine dokunun ve **Ana Ekrana Ekle** seçeneğini seçin.
 - **Masaüstü (Chrome / Edge)**: Uygulama içindeki **Uygulamayı Yükle** düğmesini veya adres çubuğundaki yükleme simgesini kullanın.
+
+## Müzik arşivini tarayıcı dışında yedekleme
+
+- **İndirilenler → Cihaz yedeği → Yedek klasörünü bağla** ile mevcut arşivi bir cihaz klasörüne kopyalayın. Klasör yazma izni geçerliyken yeni kayıtlar da aynı klasöre kopyalanır. Birlikte yazılan ses ve JSON dosyalarını aynı klasörde saklayın.
+- Tarayıcı verilerini sildikten sonra **Klasörden geri yükle** ile aynı klasörü seçin. Yeni kayıtları otomatik yedeklemek için klasörü yeniden bağlayın.
+- Klasöre yazmayı desteklemeyen tarayıcılarda **ZIP yedeği** bölümünden tüm ZIP parçalarını indirin ve gerektiğinde geri yükleyin.

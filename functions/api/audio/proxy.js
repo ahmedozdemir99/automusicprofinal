@@ -35,7 +35,6 @@ function allowed(raw, allowAudiusCdnRedirect = false) {
       /^[a-z0-9-]+\.audius\.co$/.test(host) ||
       /^audius-content-\d+\.figment\.io$/.test(host) ||
       /^blockdaemon-audius-content-\d+\.bdnodes\.net$/.test(host) ||
-      /^cn\d*\.audius\./.test(host) ||
       (allowAudiusCdnRedirect && /^[a-z0-9-]+\.[a-f0-9]+\.r2\.cloudflarestorage\.com$/.test(host))
     ) {
       return u;
@@ -69,15 +68,17 @@ async function handleProxy(request, method) {
       if (request.headers.has("range")) {
         headers.Range = request.headers.get("range");
       }
-      upstream = await fetch(target.toString(), {
-        method,
-        headers,
-        redirect: "manual",
-        signal: AbortSignal.timeout(15000),
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(new DOMException("Audio response timed out", "TimeoutError")), 15_000);
+      try {
+        upstream = await fetch(target.toString(), { method, headers, redirect: "manual", signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
       if (upstream.status >= 300 && upstream.status < 400) {
         const location = upstream.headers.get("location");
         if (!location) break;
+        await upstream.body?.cancel().catch(() => {});
         const next = allowed(new URL(location, target).toString(), isAudiusOrigin);
         if (!next) {
           return Response.json(
@@ -92,7 +93,8 @@ async function handleProxy(request, method) {
     }
 
     if (!upstream || (!upstream.ok && upstream.status !== 206)) {
-      const status = upstream?.status || 502;
+      if (!upstream?.body?.locked) await upstream?.body?.cancel().catch(() => {});
+      const status = upstream && upstream.status >= 400 ? upstream.status : 502;
       const msg =
         status === 403
           ? "Ses kaynağı erişimi reddetti (HTTP 403)."

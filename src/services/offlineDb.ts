@@ -1,4 +1,5 @@
 import { DownloadRecord, MediaItem } from '../types/media';
+import { audioBackupName, backupFolderAudio } from './folderBackup';
 
 type NativeFolder = {
   isAvailable(): boolean;
@@ -16,9 +17,7 @@ export function nativeFolder(): NativeFolder | undefined {
 export async function backupNativeAudio(item:MediaItem, blob:Blob): Promise<boolean> {
   const fs = nativeFolder();
   if (!fs?.hasAccess()) return false;
-  const ext = ({MP3:'mp3',AAC:'m4a',FLAC:'flac',WAV:'wav',OGG:'ogg'} as Record<string,string>)[item.format] || 'mp3';
-  const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(item.contentId)))).map(b=>b.toString(16).padStart(2,'0')).join('');
-  const name = (item.artistName+' - '+item.title).replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,100)+'-'+id+'.'+ext;
+  const name = await audioBackupName(item);
   const existing = fs.stat(name);
   if (!existing.ok || existing.size !== blob.size) {
     for(let offset=0;offset<blob.size;offset+=512*1024) {
@@ -36,8 +35,9 @@ export async function backupNativeAudio(item:MediaItem, blob:Blob): Promise<bool
 }
 
 const DB_NAME = 'AutoMusicProArchiveDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_AUDIO = 'audio_archive';
+const STORE_SETTINGS = 'archive_settings';
 
 interface StoredAudioEntry {
   contentId: string;
@@ -56,8 +56,13 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_AUDIO)) {
         db.createObjectStore(STORE_AUDIO, { keyPath: 'contentId' });
       }
+      if (!db.objectStoreNames.contains(STORE_SETTINGS)) db.createObjectStore(STORE_SETTINGS);
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error ?? new Error('Arşiv veritabanı açılamadı.'));
   });
 }
@@ -91,9 +96,40 @@ export async function getOfflineAudioBlob(contentId: string): Promise<Blob | nul
   });
 }
 
-export async function saveOfflineAudio(item: MediaItem, blob: Blob): Promise<DownloadRecord> {
+export async function setBackupFolder(folder: FileSystemDirectoryHandle): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_SETTINGS, 'readwrite');
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
+    tx.objectStore(STORE_SETTINGS).put(folder, 'backup-folder');
+  });
+}
+
+export async function getBackupFolder(): Promise<FileSystemDirectoryHandle | undefined> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_SETTINGS, 'readonly');
+    const request = tx.objectStore(STORE_SETTINGS).get('backup-folder');
+    tx.oncomplete = () => {
+      db.close();
+      resolve(request.result);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+export async function saveOfflineAudio(item: MediaItem, blob: Blob, restoring = false): Promise<boolean> {
   if (blob.size === 0) throw new Error('Boş ses dosyası arşivlenemez.');
-  if (nativeFolder()?.hasAccess()) { try { await backupNativeAudio(item, blob); } catch (error) { console.warn('Telefon yedeği başarısız:', error); window.dispatchEvent(new CustomEvent('amp-native-backup-failed')); } }
   const db = await openDb();
   const entry: StoredAudioEntry = {
     contentId: item.contentId,
@@ -103,23 +139,39 @@ export async function saveOfflineAudio(item: MediaItem, blob: Blob): Promise<Dow
     savedAt: Date.now(),
     mimeType: blob.type || 'audio/mpeg',
   };
-  return new Promise((resolve, reject) => {
+  const saved = await new Promise<boolean>((resolve, reject) => {
     const tx = db.transaction(STORE_AUDIO, 'readwrite');
-    tx.addEventListener('complete', () => db.close());
-    tx.onabort = () => { db.close(); reject(tx.error); };
     const store = tx.objectStore(STORE_AUDIO);
-    const req = store.put(entry);
+    let written = true;
     tx.oncomplete = () => {
-      resolve({
-        contentId: entry.contentId,
-        item: entry.item,
-        sizeBytes: entry.sizeBytes,
-        savedAt: entry.savedAt,
-        mimeType: entry.mimeType,
-      });
+      db.close();
+      resolve(written);
     };
-    req.onerror = () => reject(req.error);
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error('Arşive yazılamadı.'));
+    };
+    if (restoring) {
+      const existing = store.getKey(item.contentId);
+      existing.onsuccess = () => {
+        written = existing.result === undefined;
+        if (written) store.add(entry);
+      };
+    } else {
+      store.put(entry);
+    }
   });
+
+  if (!restoring) {
+    try {
+      const folder = await getBackupFolder();
+      if (folder) await backupFolderAudio(folder, item, blob);
+      else await backupNativeAudio(item, blob);
+    } catch {
+      window.dispatchEvent(new CustomEvent('amp-folder-backup-failed'));
+    }
+  }
+  return saved;
 }
 
 export async function listOfflineRecords(): Promise<DownloadRecord[]> {
@@ -146,12 +198,15 @@ export async function deleteOfflineAudio(contentId: string): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_AUDIO, 'readwrite');
-    tx.addEventListener('complete', () => db.close());
-    tx.onabort = () => { db.close(); reject(tx.error); };
-    const store = tx.objectStore(STORE_AUDIO);
-    const req = store.delete(contentId);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error('Arşiv değişikliği kaydedilemedi.'));
+    };
+    tx.objectStore(STORE_AUDIO).delete(contentId);
   });
 }
 
@@ -159,12 +214,15 @@ export async function clearAllOfflineAudio(): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_AUDIO, 'readwrite');
-    tx.addEventListener('complete', () => db.close());
-    tx.onabort = () => { db.close(); reject(tx.error); };
-    const store = tx.objectStore(STORE_AUDIO);
-    const req = store.clear();
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error('Arşiv değişikliği kaydedilemedi.'));
+    };
+    tx.objectStore(STORE_AUDIO).clear();
   });
 }
 

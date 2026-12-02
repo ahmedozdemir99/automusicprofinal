@@ -37,6 +37,7 @@ import {
   syncTrackToActiveGoogleCastSession,
   watchRemotePlaybackState,
 } from '../services/deviceCastService';
+import { downloadAudio } from '../services/audioDownload';
 import {
   DeviceStorageEstimate,
   clearAllOfflineAudio,
@@ -322,8 +323,10 @@ const AutoMusicContext = createContext<AutoMusicContextValue | null>(null);
 
 export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
   // Navigation
-  const [screen, setScreen] = useState<AppScreen>({ name: 'home' });
-  const [screenHistory, setScreenHistory] = useState<AppScreen[]>([]);
+  const [{ screen, screenHistory }, setNavigation] = useState<{ screen: AppScreen; screenHistory: AppScreen[] }>({
+    screen: { name: 'home' },
+    screenHistory: [],
+  });
   const [carMode, setCarMode] = useState(false);
   const [dayMode, setDayMode] = useState<boolean>(() =>
     readJson<boolean>(STORAGE_KEYS.DAY_MODE, false)
@@ -624,26 +627,18 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
-  // Navigation helpers
   const navigate = useCallback((next: AppScreen) => {
-    setScreen((prev) => {
-      if (prev.name !== next.name || JSON.stringify(prev) !== JSON.stringify(next)) {
-        setScreenHistory((hist) => [...hist.slice(-20), prev]);
-      }
-      return next;
+    setNavigation((prev) => {
+      if (JSON.stringify(prev.screen) === JSON.stringify(next)) return prev;
+      return { screen: next, screenHistory: [...prev.screenHistory.slice(-20), prev.screen] };
     });
   }, []);
 
   const goBack = useCallback(() => {
-    setScreenHistory((hist) => {
-      if (hist.length === 0) {
-        setScreen({ name: 'home' });
-        return [];
-      }
-      const prev = hist[hist.length - 1];
-      setScreen(prev);
-      return hist.slice(0, -1);
-    });
+    setNavigation(({ screenHistory: history }) => ({
+      screen: history.at(-1) ?? { name: 'home' },
+      screenHistory: history.slice(0, -1),
+    }));
   }, []);
 
   // Category creation (extensible + persisted in DB & localStorage)
@@ -818,7 +813,6 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
   const downloadedIdsSet = useMemo(() => new Set(downloads.map((d) => d.contentId)), [downloads]);
   const isOfflineDownloaded = useCallback((contentId: string) => downloadedIdsSet.has(contentId), [downloadedIdsSet]);
 
-  // Smart One-Time Download Engine
   const triggerDownload = useCallback(
     async (rawItem: MediaItem, manual = false) => {
       const item = healMediaItem(rawItem);
@@ -827,153 +821,81 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (activeDownloadIdsRef.current.has(item.contentId)) return;
+      const activeIds = activeDownloadIdsRef.current;
+      if (activeIds.has(item.contentId)) return;
+      activeIds.add(item.contentId);
+      const updateProgress = (progress: number, status: DownloadProgress['status'], errorMessage?: string) => {
+        setDownloadProgressMap((prev) => ({
+          ...prev,
+          [item.contentId]: { contentId: item.contentId, title: item.title, progress, status, errorMessage },
+        }));
+      };
 
-      if (downloadSettings.preventDuplicateDownload) {
-        const exists = await hasOfflineAudio(item.contentId);
-        if (exists) {
+      try {
+        if (downloadSettings.preventDuplicateDownload && await hasOfflineAudio(item.contentId)) {
           if (manual) showToast('Bu kayıt zaten çevrimdışı arşivinizde bulunuyor.');
           return;
         }
-      }
 
-      const est = await getStorageEstimate(downloads, downloadSettings.minFreeSpaceGb);
-      setStorageEstimate(est);
-      if (est.isBelowTwoGbThreshold) {
-        setDownloadProgressMap((prev) => ({
-          ...prev,
-          [item.contentId]: {
-            contentId: item.contentId,
-            title: item.title,
-            progress: 0,
-            status: 'paused_low_storage',
-            errorMessage: `Boş alan ${downloadSettings.minFreeSpaceGb} GB altında olduğu için indirme durduruldu.`,
-          },
-        }));
-        showToast(`Boş depolama alanı ${downloadSettings.minFreeSpaceGb} GB altında. Yeni indirmeler durduruldu.`);
-        return;
-      }
+        const est = await getStorageEstimate(downloads, downloadSettings.minFreeSpaceGb);
+        setStorageEstimate(est);
+        if (est.isBelowTwoGbThreshold) {
+          const message = `Boş alan ${downloadSettings.minFreeSpaceGb} GB altında olduğu için indirme durduruldu.`;
+          updateProgress(0, 'paused_low_storage', message);
+          if (manual) showToast(message);
+          return;
+        }
 
-      const navConn = (navigator as unknown as { connection?: { type?: string } }).connection;
-      if (downloadSettings.wifiOnly && navConn?.type === 'cellular') {
-        if (manual) showToast('Yalnızca Wi-Fi ayarı açık. İndirme Wi-Fi bağlantısı bekliyor.');
-        return;
-      }
+        const connection = (navigator as Navigator & { connection?: { type?: string } }).connection;
+        if ((downloadSettings.wifiOnly || !downloadSettings.allowMobileData) && connection?.type === 'cellular') {
+          if (manual) showToast('İndirme Wi-Fi bağlantısı bekliyor.');
+          return;
+        }
 
-      activeDownloadIdsRef.current.add(item.contentId);
-      setDownloadProgressMap((prev) => ({
-        ...prev,
-        [item.contentId]: {
-          contentId: item.contentId,
-          title: item.title,
-          progress: 0,
-          status: 'downloading',
-        },
-      }));
+        const fallback = getFallbackStreamUrl(item);
+        const urls = new Set([
+          getProxiedAudioUrl(item.streamUrl),
+          ...(fallback ? [getProxiedAudioUrl(fallback)] : []),
+          item.streamUrl,
+        ]);
+        let blob: Blob | undefined;
+        for (const url of urls) {
+          updateProgress(0, 'downloading');
+          try {
+            blob = await downloadAudio(url, (progress) => updateProgress(progress, 'downloading'));
+            break;
+          } catch {
+            // Some providers allow direct playback but reject proxy requests.
+          }
+        }
+        if (!blob) throw new Error('Ses dosyası indirilemedi. Tekrar deneyebilirsiniz.');
 
-      let success = false;
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 180000);
+        updateProgress(99, 'downloading');
         try {
-          let response = await fetch(getProxiedAudioUrl(item.streamUrl), { signal: controller.signal });
-          if (!response.ok) {
-            const fallbackUrl = getFallbackStreamUrl(item);
-            if (fallbackUrl) {
-              response = await fetch(getProxiedAudioUrl(fallbackUrl), { signal: controller.signal });
-            }
-          }
-          if (!response.ok && item.streamUrl) {
-            response = await fetch(item.streamUrl, { signal: controller.signal });
-          }
-          if (!response.ok) throw new Error('Ses dosyası indirilemedi.');
-
-          const contentLength = Number(response.headers.get('content-length') || 0);
-          const contentType = response.headers.get('content-type') || 'audio/mpeg';
-
-          let blob: Blob;
-          if (response.body && contentLength > 0) {
-            const reader = response.body.getReader();
-            const chunks: BlobPart[] = [];
-            let received = 0;
-
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (value) {
-                chunks.push(value);
-                received += value.length;
-                const pct = Math.min(98, Math.round((received / contentLength) * 100));
-                setDownloadProgressMap((prev) => ({
-                  ...prev,
-                  [item.contentId]: {
-                    contentId: item.contentId,
-                    title: item.title,
-                    progress: pct,
-                    status: 'downloading',
-                  },
-                }));
-              }
-            }
-            blob = new Blob(chunks, { type: contentType });
-          } else {
-            blob = await response.blob();
-          }
-
-          if (!blob.size || /^(text\/|application\/(json|xml|xhtml))/i.test(blob.type)) {
-            throw new Error('Kaynak geçerli ses dosyası döndürmedi.');
-          }
-          window.clearTimeout(timeout);
-          setDownloadProgressMap(prev => ({...prev, [item.contentId]: {contentId:item.contentId,title:item.title,progress:99,status:'downloading'}}));
           await saveOfflineAudio(item, blob);
-          await refreshStorageStats();
-
-          setDownloadProgressMap((prev) => ({
-            ...prev,
-            [item.contentId]: {
-              contentId: item.contentId,
-              title: item.title,
-              progress: 100,
-              status: 'completed',
-            },
-          }));
-
-          if (manual) {
-            showToast(`"${item.title}" çevrimdışı arşive kaydedildi.`);
-          }
-
-          window.setTimeout(() => {
-            setDownloadProgressMap((prev) => {
-              const copy = { ...prev };
-              if (copy[item.contentId]?.status === 'completed') {
-                delete copy[item.contentId];
-              }
-              return copy;
-            });
-          }, 2800);
-
-          success = true;
-          break;
         } catch {
-          if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 1000));
-          }
-        } finally { window.clearTimeout(timeout); }
-      }
+          throw new Error('Ses dosyası arşive kaydedilemedi. Depolama alanını kontrol edin.');
+        }
 
-      if (!success) {
-        setDownloadProgressMap((prev) => ({
-          ...prev,
-          [item.contentId]: {
-            contentId: item.contentId,
-            title: item.title,
-            progress: 0,
-            status: 'error',
-            errorMessage: 'İndirilemedi. Tekrar deneyebilirsiniz.',
-          },
-        }));
+        await refreshStorageStats();
+        updateProgress(100, 'completed');
+        if (manual) showToast(`"${item.title}" çevrimdışı arşive kaydedildi.`);
+
+        window.setTimeout(() => {
+          setDownloadProgressMap((prev) => {
+            if (prev[item.contentId]?.status !== 'completed') return prev;
+            const next = { ...prev };
+            delete next[item.contentId];
+            return next;
+          });
+        }, 2800);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'İndirilemedi. Tekrar deneyebilirsiniz.';
+        updateProgress(0, 'error', message);
+        if (manual) showToast(message);
+      } finally {
+        activeIds.delete(item.contentId);
       }
-      activeDownloadIdsRef.current.delete(item.contentId);
     },
     [downloadSettings, downloads, refreshStorageStats, showToast]
   );
