@@ -1,3 +1,4 @@
+import { repairTrackLabel } from './trackMetadata';
 import type { MediaItem, Reciter, SurahInfo } from '../types/media.ts';
 
 // Verified HTTP 200 direct CDN endpoints for all 6 reciters (zero redirect hops)
@@ -273,22 +274,28 @@ export function normalizeMotif(motif: string | undefined): MediaItem['motif'] {
 /**
  * Heals stale cached MediaItems from older localStorage sessions:
  * - Refreshes Quran surah streamUrl to the latest verified CDN URL
- * - Migrates legacy motif strings ('quran' -> 'kuran', 'studio' -> 'custom')
+ * - Migrates legacy motif strings and repairs misencoded track and artist labels.
  */
 export function healMediaItem(item: MediaItem): MediaItem {
-  const motif = normalizeMotif(item.motif as unknown as string);
+  const motif = normalizeMotif(item.motif);
+  const title = repairTrackLabel(item.title, item.language) || item.title;
+  const artistName = repairTrackLabel(item.artistName, item.language) || item.artistName;
+  const album = repairTrackLabel(item.album, item.language) || item.album;
   if (item.surahNumber && item.reciterId && !item.ayahNumber) {
     const reciter = RECITERS.find((r) => r.id === item.reciterId);
     if (reciter) {
       return {
         ...item,
+        title,
+        artistName,
+        album,
         motif: 'kuran',
         streamUrl: `${reciter.surahBaseUrl}/${pad3(item.surahNumber)}.mp3`,
       };
     }
   }
-  if (motif !== item.motif) {
-    return { ...item, motif };
+  if (motif !== item.motif || title !== item.title || artistName !== item.artistName || album !== item.album) {
+    return { ...item, motif, title, artistName, album };
   }
   return item;
 }

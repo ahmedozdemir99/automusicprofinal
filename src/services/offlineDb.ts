@@ -139,7 +139,7 @@ export async function saveOfflineAudio(item: MediaItem, blob: Blob, restoring = 
     savedAt: Date.now(),
     mimeType: blob.type || 'audio/mpeg',
   };
-  const saved = await new Promise<boolean>((resolve, reject) => {
+  return new Promise<boolean>((resolve, reject) => {
     const tx = db.transaction(STORE_AUDIO, 'readwrite');
     const store = tx.objectStore(STORE_AUDIO);
     let written = true;
@@ -161,17 +161,34 @@ export async function saveOfflineAudio(item: MediaItem, blob: Blob, restoring = 
       store.put(entry);
     }
   });
+}
 
-  if (!restoring) {
-    try {
-      const folder = await getBackupFolder();
-      if (folder) await backupFolderAudio(folder, item, blob);
-      else await backupNativeAudio(item, blob);
-    } catch {
-      window.dispatchEvent(new CustomEvent('amp-folder-backup-failed'));
-    }
+async function saveToConnectedFolder(item: MediaItem, blob: Blob): Promise<boolean> {
+  if (nativeFolder()?.hasAccess()) return backupNativeAudio(item, blob);
+  const folder = await getBackupFolder();
+  if (!folder) return false;
+  await backupFolderAudio(folder, item, blob);
+  return true;
+}
+
+export async function saveDownloadedAudio(item: MediaItem, blob: Blob): Promise<{
+  archived: boolean;
+  folder: 'saved' | 'failed' | 'unlinked';
+}> {
+  if (!blob.size) throw new Error('Boş ses dosyası kaydedilemez.');
+
+  const [archive, device] = await Promise.allSettled([
+    saveOfflineAudio(item, blob),
+    saveToConnectedFolder(item, blob),
+  ]);
+  if (device.status === 'rejected') {
+    window.dispatchEvent(new CustomEvent('amp-folder-backup-failed'));
   }
-  return saved;
+
+  return {
+    archived: archive.status === 'fulfilled' && archive.value,
+    folder: device.status === 'rejected' ? 'failed' : device.value ? 'saved' : 'unlinked',
+  };
 }
 
 export async function listOfflineRecords(): Promise<DownloadRecord[]> {

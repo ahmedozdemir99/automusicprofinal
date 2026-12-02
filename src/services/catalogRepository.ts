@@ -1,5 +1,5 @@
 import { AyahItem, CatalogProviderStatus, CuratedPlaylist, MediaItem, MusicCategory, Reciter } from '../types/media';
-import { RECITERS, SURAHS, buildAyahAudioUrl, buildSurahMediaItem } from '../data/quranData';
+import { RECITERS, SURAHS, buildAyahAudioUrl, buildSurahMediaItem, healMediaItem } from '../data/quranData';
 
 // Turkish & Arabic accent-insensitive search normalizer
 export function normalizeSearchText(input: string): string {
@@ -180,8 +180,8 @@ export class DatabaseCatalogRepository {
       const res = await fetch(`/api/db/categories/${encodeURIComponent(categoryId)}/playlists${qs}`);
       if (res.ok) {
         const data = (await res.json()) as { playlists?: CuratedPlaylist[]; tracks?: MediaItem[]; notice?: string };
-        dbTracks = data.tracks ?? [];
-        dbPlaylists = data.playlists ?? [];
+        dbTracks = (data.tracks ?? []).map(healMediaItem);
+        dbPlaylists = (data.playlists ?? []).map((playlist) => ({ ...playlist, tracks: playlist.tracks.map(healMediaItem) }));
         dbNotice = data.notice ?? '';
       }
     } catch {
@@ -213,7 +213,7 @@ export class DatabaseCatalogRepository {
       const res = await fetch(`/api/catalog/open-music?${params.toString()}`);
       if (!res.ok) throw new Error('catalog unavailable');
       const data = (await res.json()) as { tracks?: MediaItem[]; notice?: string };
-      const discovered = (data.tracks ?? []).filter((t) => !!t.streamUrl);
+      const discovered = (data.tracks ?? []).filter((t) => !!t.streamUrl).map(healMediaItem);
       const seen = new Set<string>();
       const tracks = [...dbTracks, ...discovered].filter((t) => {
         if (!t.contentId || seen.has(t.contentId)) return false;
@@ -255,7 +255,7 @@ export class DatabaseCatalogRepository {
         return { tracks: [], hasMore: false, notice: 'Çevrimiçi katalogdan yeni parça getirilemedi.' };
       }
       const data = (await res.json()) as { tracks?: MediaItem[]; hasMore?: boolean; notice?: string };
-      const tracks = (data.tracks ?? []).filter((t) => !!t.streamUrl);
+      const tracks = (data.tracks ?? []).filter((t) => !!t.streamUrl).map(healMediaItem);
       return {
         tracks,
         hasMore: Boolean(data.hasMore),
@@ -271,7 +271,7 @@ export class DatabaseCatalogRepository {
       const res = await fetch('/api/db/tracks');
       if (!res.ok) return [];
       const data = (await res.json()) as { tracks?: MediaItem[] };
-      return data.tracks ?? [];
+      return (data.tracks ?? []).map(healMediaItem);
     } catch {
       return [];
     }
@@ -296,7 +296,7 @@ export class DatabaseCatalogRepository {
       return { tracks: [], hasMore: false, notice: 'Çevrimiçi katalog araması tamamlanamadı.' };
     }
     const data = (await res.json()) as { tracks?: MediaItem[]; notice?: string; hasMore?: boolean };
-    return { tracks: data.tracks ?? [], notice: data.notice, hasMore: Boolean(data.hasMore) };
+    return { tracks: (data.tracks ?? []).map(healMediaItem), notice: data.notice, hasMore: Boolean(data.hasMore) };
   }
 
   async fetchVerifiedArtistsAndAlbums(

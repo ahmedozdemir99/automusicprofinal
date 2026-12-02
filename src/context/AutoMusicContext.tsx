@@ -46,7 +46,7 @@ import {
   getStorageEstimate,
   hasOfflineAudio,
   listOfflineRecords,
-  saveOfflineAudio,
+  saveDownloadedAudio,
 } from '../services/offlineDb';
 import {
   AppScreen,
@@ -762,6 +762,8 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
     async (files: FileList, categoryId: string, artistName = 'Yerel Arşiv'): Promise<number> => {
       const category = categories.find((c) => c.id === categoryId);
       let added = 0;
+      let folderFailures = 0;
+      let archiveFailures = 0;
       const newItems: MediaItem[] = [];
 
       for (let i = 0; i < files.length; i++) {
@@ -791,9 +793,15 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
           motif: category?.motif ?? 'custom',
           isLocalFile: true,
         };
-        await saveOfflineAudio(item, file);
-        newItems.push(item);
-        added++;
+        if (!file.size) continue;
+        const saved = await saveDownloadedAudio(item, file);
+        if (saved.folder === 'failed') folderFailures++;
+        if (saved.archived) {
+          newItems.push(item);
+          added++;
+        } else {
+          archiveFailures++;
+        }
       }
 
       if (added > 0) {
@@ -803,7 +811,11 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
           return { ...prev, [categoryId]: [...uniqueNew, ...existing] };
         });
         await refreshStorageStats();
-        showToast(`${added} ses dosyası cihazınızdan uygulama arşivine kaydedildi.`);
+      }
+      if (added || archiveFailures || folderFailures) {
+        const archiveWarning = archiveFailures ? ` ${archiveFailures} dosya arşive yazılamadı.` : '';
+        const folderWarning = folderFailures ? ` ${folderFailures} dosya bağlı klasöre yazılamadı.` : '';
+        showToast(`${added} ses dosyası uygulama arşivine eklendi.${archiveWarning}${folderWarning}`);
       }
       return added;
     },
@@ -871,15 +883,22 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
         if (!blob) throw new Error('Ses dosyası indirilemedi. Tekrar deneyebilirsiniz.');
 
         updateProgress(99, 'downloading');
-        try {
-          await saveOfflineAudio(item, blob);
-        } catch {
-          throw new Error('Ses dosyası arşive kaydedilemedi. Depolama alanını kontrol edin.');
+        const saved = await saveDownloadedAudio(item, blob);
+        if (!saved.archived && saved.folder !== 'saved') {
+          throw new Error('Ses dosyası kaydedilemedi. Depolama alanını ve klasör iznini kontrol edin.');
         }
 
-        await refreshStorageStats();
+        if (saved.archived) await refreshStorageStats();
         updateProgress(100, 'completed');
-        if (manual) showToast(`"${item.title}" çevrimdışı arşive kaydedildi.`);
+        if (saved.folder === 'failed') {
+          showToast('Kayıt çevrimdışı arşivde. Bağlı klasöre yazılamadı. Klasör iznini kontrol edin.');
+        } else if (!saved.archived) {
+          showToast('Kayıt bağlı klasöre kaydedildi. Uygulama arşivine yazılamadı.');
+        } else if (manual) {
+          showToast(saved.folder === 'saved'
+            ? `"${item.title}" bağlı klasöre ve uygulama arşivine kaydedildi.`
+            : `"${item.title}" çevrimdışı arşive kaydedildi.`);
+        }
 
         window.setTimeout(() => {
           setDownloadProgressMap((prev) => {

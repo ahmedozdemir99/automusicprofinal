@@ -95,6 +95,8 @@ export const AndroidAutoMode: React.FC = () => {
     }
   };
 
+  const queueButtonClass = 'flex-1 min-h-[56px] rounded-2xl font-semibold text-sm border transition-colors';
+  const activePlaybackMode = 'bg-[#D4AF37] text-[#09090B] border-[#D4AF37]';
   const isCarEqActive = eqSettings.enabled && eqSettings.preset === 'car';
 
   const bgRoot = dayMode ? 'bg-[#F4EFE4] text-[#141310]' : 'bg-[#050507] text-[#F5F2EB]';
@@ -302,14 +304,16 @@ export const AndroidAutoMode: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void playQueue(favoriteTracks, false)}
-                      className="flex-1 min-h-[56px] rounded-2xl bg-[#D4AF37] text-[#09090B] font-semibold text-sm"
+                      aria-pressed={!shuffle}
+                      className={`${queueButtonClass} ${!shuffle ? activePlaybackMode : btnSecondary}`}
                     >
                       Sıralı Çal
                     </button>
                     <button
                       type="button"
                       onClick={() => void playQueue(favoriteTracks, true)}
-                      className={`flex-1 min-h-[56px] rounded-2xl font-semibold text-sm border ${btnSecondary}`}
+                      aria-pressed={shuffle}
+                      className={`${queueButtonClass} ${shuffle ? activePlaybackMode : btnSecondary}`}
                     >
                       Karışık Çal
                     </button>
@@ -355,14 +359,16 @@ export const AndroidAutoMode: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void playQueue(quranItems, false)}
-                  className="flex-1 min-h-[56px] rounded-2xl bg-[#D4AF37] text-[#09090B] font-semibold text-sm"
+                  aria-pressed={!shuffle}
+                  className={`${queueButtonClass} ${!shuffle ? activePlaybackMode : btnSecondary}`}
                 >
                   Sıralı Dinle
                 </button>
                 <button
                   type="button"
                   onClick={() => void playQueue(quranItems, true)}
-                  className={`flex-1 min-h-[56px] rounded-2xl font-semibold text-sm border ${btnSecondary}`}
+                  aria-pressed={shuffle}
+                  className={`${queueButtonClass} ${shuffle ? activePlaybackMode : btnSecondary}`}
                 >
                   Karışık Dinle
                 </button>
