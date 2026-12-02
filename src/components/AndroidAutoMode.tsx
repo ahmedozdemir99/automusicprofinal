@@ -109,59 +109,62 @@ export const AndroidAutoMode: React.FC = () => {
     : 'bg-[#191922] hover:bg-[#242430] text-[#F5F2EB] border-white/10';
 
   return (
-    <div className={`fixed inset-0 z-50 flex flex-col overflow-hidden transition-colors ${bgRoot}`}>
+    <div className={`car-mode fixed inset-0 z-50 flex flex-col overflow-hidden transition-colors ${bgRoot}`}>
       {/* Car Mode Top Bar (Honest Distraction-Free Driving Interface) */}
-      <header className={`min-h-16 px-3 sm:px-5 py-2 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${bgHeader}`}>
+      <header className={`px-3 py-2 border-b flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0 ${bgHeader}`}>
         <div className="flex items-center gap-3 min-w-0">
           <span className={`text-lg font-bold tracking-tight whitespace-nowrap ${dayMode ? 'text-[#8C6D14]' : 'text-[#D4AF37]'}`}>
             AutoMusic Pro 4
           </span>
-          <span className={`hidden sm:inline text-xs whitespace-nowrap ${mutedText}`}>
+          <span className={`hidden xl:inline text-xs whitespace-nowrap ${mutedText}`}>
             Araç Modu · Bluetooth Medya Kumandası
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={() => openConnectModal('bluetooth')}
-            className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+            aria-label={btConnected ? btDeviceName || 'Bluetooth bağlı' : 'Bluetooth'}
+            className={`inline-flex items-center gap-1.5 h-11 min-w-11 justify-center px-2.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
               btConnected
                 ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                 : btnSecondary
             }`}
           >
             <Bluetooth className={`w-4 h-4 shrink-0 ${btConnected ? 'text-emerald-400' : dayMode ? 'text-[#8C6D14]' : 'text-[#D4AF37]'}`} />
-            <span className="hidden sm:inline">{btConnected ? btDeviceName || 'Bluetooth Bağlı' : 'Bluetooth'}</span>
+            <span className="hidden lg:inline">{btConnected ? btDeviceName || 'Bluetooth Bağlı' : 'Bluetooth'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => applyEqPreset(isCarEqActive ? 'flat' : 'car')}
-            className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+            aria-label="Araç ekolayzırı"
+            aria-pressed={isCarEqActive}
+            className={`inline-flex items-center gap-1.5 h-11 min-w-11 justify-center px-2.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
               isCarEqActive
                 ? 'bg-[#D4AF37] text-[#09090B] border-[#D4AF37]'
                 : btnSecondary
             }`}
           >
             <SlidersHorizontal className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">Araç EQ</span>
+            <span className="hidden lg:inline">Araç EQ</span>
           </button>
 
           <button
             type="button"
             onClick={toggleDayMode}
             aria-label={dayMode ? 'Gece moduna geç' : 'Gündüz moduna geç'}
-            className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${btnSecondary}`}
+            className={`inline-flex items-center gap-1.5 h-11 min-w-11 justify-center px-2.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${btnSecondary}`}
           >
             {dayMode ? <Moon className="w-4 h-4 shrink-0" /> : <Sun className="w-4 h-4 text-[#D4AF37] shrink-0" />}
-            <span className="hidden sm:inline">{dayMode ? 'Gece' : 'Gündüz'}</span>
+            <span className="hidden lg:inline">{dayMode ? 'Gece' : 'Gündüz'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setCarMode(false)}
-            className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap ${btnSecondary}`}
+            className={`inline-flex items-center gap-2 h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap ${btnSecondary}`}
           >
             <Smartphone className={`w-4 h-4 ${dayMode ? 'text-[#8C6D14]' : 'text-[#D4AF37]'}`} />
             Normal Mod
@@ -169,10 +172,8 @@ export const AndroidAutoMode: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Car Layout: Browse Rail + Content + Oversized Playback Deck (supports portrait & landscape) */}
-      <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Navigation Rail (Large Touch Targets) */}
-        <aside className={`lg:col-span-3 border-b lg:border-b-0 lg:border-r p-3 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto ${bgHeader}`}>
+      <div className="car-mode-layout">
+        <nav aria-label="Araç modu bölümleri" className={`car-mode-nav min-w-0 border-b p-2 flex gap-2 ${bgHeader}`}>
           {navItems.map((item) => {
             const isQuran = item.id === 'quran';
             const isSelected = section === item.id;
@@ -180,11 +181,12 @@ export const AndroidAutoMode: React.FC = () => {
               <button
                 key={item.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => {
                   setSection(item.id);
                   setStatusNote(null);
                 }}
-                className={`min-h-[56px] px-4 rounded-2xl flex items-center gap-3 text-left text-base font-medium whitespace-nowrap transition-colors shrink-0 ${
+                className={`min-h-12 px-3 rounded-xl flex items-center gap-2 text-left text-sm font-medium whitespace-nowrap transition-colors shrink-0 ${
                   isQuran
                     ? `quran-btn-blink border ${
                         isSelected
@@ -213,10 +215,9 @@ export const AndroidAutoMode: React.FC = () => {
               </button>
             );
           })}
-        </aside>
+        </nav>
 
-        {/* Center Browse Grid */}
-        <main className="lg:col-span-5 min-w-0 p-3 sm:p-5 overflow-y-auto space-y-4">
+        <main className="min-h-0 min-w-0 p-3 overflow-y-auto overscroll-contain space-y-3">
           {statusNote && (
             <div className="p-4 rounded-2xl bg-[#171612] border border-[#D4AF37]/30 text-sm text-[#E5C158]">
               {statusNote}
@@ -224,13 +225,13 @@ export const AndroidAutoMode: React.FC = () => {
           )}
 
           {section === 'categories' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => void handlePlayCategory(cat.id, cat.name)}
-                  className={`min-h-[72px] p-4 rounded-2xl border text-left flex items-center gap-3.5 transition-colors ${cardSurface}`}
+                  className={`min-h-[68px] px-3 py-2 rounded-xl border text-left flex items-center gap-3 transition-colors ${cardSurface}`}
                 >
                   <ArtworkCover motif={cat.motif} size="sm" />
                   <div className="min-w-0">
@@ -404,104 +405,108 @@ export const AndroidAutoMode: React.FC = () => {
           )}
         </main>
 
-        {/* Right Side: Oversized Driving-Safe Media Playback Deck */}
-        <section className={`lg:col-span-4 min-w-0 overflow-y-auto border-t lg:border-t-0 lg:border-l p-3 sm:p-5 flex flex-col items-center justify-center text-center gap-4 ${bgDeck}`}>
-          {currentTrack ? (
-            <>
-              <ArtworkCover
-                motif={currentTrack.motif}
-                imageUrl={currentTrack.coverUrl}
-                arabicTitle={currentTrack.arabicTitle}
-                size="lg"
-              />
-              <div className="space-y-1 w-full max-w-md">
-                <h2 className="text-xl font-bold truncate">{currentTrack.title}</h2>
-                <p className={`text-sm font-medium truncate ${dayMode ? 'text-[#8C6D14]' : 'text-[#D4AF37]'}`}>
-                  {currentTrack.artistName}
-                </p>
-                <p className={`text-xs font-mono tabular-nums ${mutedText}`}>
-                  {formatDuration(currentTime)} / {formatDuration(duration)}
-                </p>
-              </div>
+        <section aria-label="Araç modu oynatıcısı" className={`car-mode-deck min-w-0 border-t ${bgDeck}`}>
+          <div className="car-mode-deck-content">
+            {currentTrack ? (
+              <>
+                <div className="flex items-center gap-3 w-full max-w-xs text-left">
+                  <ArtworkCover
+                    motif={currentTrack.motif}
+                    imageUrl={currentTrack.coverUrl}
+                    arabicTitle={currentTrack.arabicTitle}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold truncate" title={currentTrack.title}>{currentTrack.title}</h2>
+                    <p className={`text-sm font-medium truncate ${dayMode ? 'text-[#8C6D14]' : 'text-[#D4AF37]'}`}>
+                      {currentTrack.artistName}
+                    </p>
+                    <p className={`text-xs font-mono tabular-nums ${mutedText}`}>
+                      {formatDuration(currentTime)} / {formatDuration(duration)}
+                    </p>
+                  </div>
+                </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => seekBy(-15)}
-                  aria-label="15 saniye geri"
-                  className={`w-12 h-12 rounded-2xl border flex flex-col items-center justify-center ${btnSecondary}`}
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span className="text-[10px] font-mono leading-none mt-0.5">15</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void prevTrack()}
-                  aria-label="Önceki parça"
-                  className={`w-14 h-14 rounded-2xl border flex items-center justify-center ${btnSecondary}`}
-                >
-                  <SkipBack className="w-6 h-6 fill-current" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void togglePlay()}
-                  aria-label={isPlaying ? 'Duraklat' : 'Oynat'}
-                  className="w-20 h-20 rounded-full bg-[#D4AF37] hover:bg-[#E5C158] text-[#09090B] flex items-center justify-center shadow-xl"
-                >
-                  {isPlaying ? (
-                    <Pause className="w-9 h-9 fill-current" />
-                  ) : (
-                    <Play className="w-9 h-9 fill-current ml-1" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void nextTrack()}
-                  aria-label="Sonraki parça"
-                  className={`w-14 h-14 rounded-2xl border flex items-center justify-center ${btnSecondary}`}
-                >
-                  <SkipForward className="w-6 h-6 fill-current" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => seekBy(15)}
-                  aria-label="15 saniye ileri"
-                  className={`w-12 h-12 rounded-2xl border flex flex-col items-center justify-center ${btnSecondary}`}
-                >
-                  <RotateCw className="w-4 h-4" />
-                  <span className="text-[10px] font-mono leading-none mt-0.5">15</span>
-                </button>
-              </div>
+                <div className="grid w-full max-w-xs grid-cols-[repeat(5,minmax(0,1fr))] place-items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-15)}
+                    aria-label="15 saniye geri"
+                    className={`w-full max-w-12 h-11 rounded-xl border flex flex-col items-center justify-center ${btnSecondary}`}
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span className="text-[10px] font-mono leading-none mt-0.5">15</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void prevTrack()}
+                    aria-label="Önceki parça"
+                    className={`w-full max-w-14 h-11 rounded-xl border flex items-center justify-center ${btnSecondary}`}
+                  >
+                    <SkipBack className="w-6 h-6 fill-current" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void togglePlay()}
+                    aria-label={isPlaying ? 'Duraklat' : 'Oynat'}
+                    className="w-full max-w-14 aspect-square rounded-full bg-[#D4AF37] hover:bg-[#E5C158] text-[#09090B] flex items-center justify-center shadow-xl"
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-6 h-6 fill-current" />
+                    ) : (
+                      <Play className="w-6 h-6 fill-current ml-1" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void nextTrack()}
+                    aria-label="Sonraki parça"
+                    className={`w-full max-w-14 h-11 rounded-xl border flex items-center justify-center ${btnSecondary}`}
+                  >
+                    <SkipForward className="w-6 h-6 fill-current" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(15)}
+                    aria-label="15 saniye ileri"
+                    className={`w-full max-w-12 h-11 rounded-xl border flex flex-col items-center justify-center ${btnSecondary}`}
+                  >
+                    <RotateCw className="w-4 h-4" />
+                    <span className="text-[10px] font-mono leading-none mt-0.5">15</span>
+                  </button>
+                </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={toggleShuffle}
-                  className={`min-h-[48px] px-4 rounded-xl text-sm font-medium inline-flex items-center gap-2 border ${
-                    shuffle ? 'bg-[#D4AF37] text-[#09090B] border-[#D4AF37]' : btnSecondary
-                  }`}
-                >
-                  <Shuffle className="w-4 h-4" />
-                  Karışık
-                </button>
-                <button
-                  type="button"
-                  onClick={cycleRepeatMode}
-                  className={`min-h-[48px] px-4 rounded-xl text-sm font-medium inline-flex items-center gap-2 border ${
-                    repeatMode !== 'off' ? 'bg-[#D4AF37] text-[#09090B] border-[#D4AF37]' : btnSecondary
-                  }`}
-                >
-                  {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
-                  {repeatMode === 'one' ? 'Tek Tekrar' : repeatMode === 'all' ? 'Tüm Tekrar' : 'Tekrar'}
-                </button>
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleShuffle}
+                    aria-pressed={shuffle}
+                    className={`min-h-11 px-3 rounded-xl text-sm font-medium inline-flex items-center gap-2 border ${
+                      shuffle ? 'bg-[#D4AF37] text-[#09090B] border-[#D4AF37]' : btnSecondary
+                    }`}
+                  >
+                    <Shuffle className="w-4 h-4" />
+                    Karışık
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cycleRepeatMode}
+                    className={`min-h-11 px-3 rounded-xl text-sm font-medium inline-flex items-center gap-2 border ${
+                      repeatMode !== 'off' ? 'bg-[#D4AF37] text-[#09090B] border-[#D4AF37]' : btnSecondary
+                    }`}
+                  >
+                    {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+                    {repeatMode === 'one' ? 'Tek Tekrar' : repeatMode === 'all' ? 'Tüm Tekrar' : 'Tekrar'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className={`space-y-1 text-center ${mutedText}`}>
+                <p className="text-base font-medium">Oynatıcı Hazır</p>
+                <p className="text-sm">Bir kategori, liste veya sure seçin.</p>
               </div>
-            </>
-          ) : (
-            <div className={`space-y-2 ${mutedText}`}>
-              <p className="text-base font-medium">Oynatıcı Hazır</p>
-              <p className="text-sm">Sol menüden bir kategori, liste veya sure seçin.</p>
-            </div>
-          )}
+            )}
+          </div>
         </section>
       </div>
     </div>
