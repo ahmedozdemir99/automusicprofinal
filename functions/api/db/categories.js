@@ -32,62 +32,10 @@ export const defaultCategories = defs.map(([id, name, subtitle, language, genre]
   isQuran: id === "kuran",
 }));
 
-export async function onRequestGet({ env }) {
-  let custom = [];
-  if (env.DB) {
-    try {
-      const result = await env.DB.prepare("SELECT payload FROM catalog_categories ORDER BY id LIMIT 100").all();
-      custom = (result.results || [])
-        .map((r) => {
-          try {
-            return JSON.parse(r.payload);
-          } catch {
-            return null;
-          }
-        })
-        .filter(Boolean);
-    } catch {
-      custom = [];
-    }
-  }
+// The shared catalog does not store or return personal categories.
+export async function onRequestGet() {
   return Response.json(
-    {
-      categories: [...defaultCategories, ...custom.filter((c) => !defaultCategories.some((d) => d.id === c.id))],
-      playlistsSummary: [],
-    },
+    { categories: defaultCategories, playlistsSummary: [] },
     { headers: { "Cache-Control": "no-store" } }
   );
-}
-
-export async function onRequestPost({ env, request }) {
-  try {
-    const input = await request.json();
-    const name = String(input.name || "").trim().slice(0, 70);
-    if (name.length < 2) return Response.json({ error: "Geçerli bir kategori adı girin." }, { status: 400 });
-    const id = "custom_" + crypto.randomUUID();
-    const category = {
-      id,
-      name,
-      subtitle: String(input.subtitle || "").slice(0, 150) || "Kişisel müzik kategorisi",
-      language: String(input.language || "Türkçe").slice(0, 40),
-      genre: String(input.genre || name).slice(0, 50),
-      order: 100,
-      motif: "custom",
-      accentHex: "#D4AF37",
-      archiveQuery: name,
-      isCustom: true,
-    };
-    if (env.DB) {
-      try {
-        await env.DB.prepare("INSERT INTO catalog_categories (id,payload) VALUES (?,?)")
-          .bind(id, JSON.stringify(category))
-          .run();
-      } catch {
-        // Fallback: return created category so client localStorage persists it gracefully
-      }
-    }
-    return Response.json({ category }, { status: 201 });
-  } catch {
-    return Response.json({ error: "Kategori kaydedilemedi." }, { status: 400 });
-  }
 }

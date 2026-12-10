@@ -10,9 +10,9 @@ export async function onRequestGet({ env, params, request }) {
   const forceRefresh = new URL(request.url).searchParams.get("refresh") === "1";
   let cached = [];
 
-  if (env.DB) {
+  if (env.CATALOG_DB) {
     try {
-      const r = await env.DB.prepare(
+      const r = await env.CATALOG_DB.prepare(
         "SELECT payload FROM catalog_tracks WHERE category_id=? ORDER BY updated_at DESC LIMIT 250"
       )
         .bind(categoryId)
@@ -64,15 +64,15 @@ export async function onRequestGet({ env, params, request }) {
     );
     const tracks = fetched.length ? fetched : cached;
 
-    if (env.DB && fetched.length) {
+    if (env.CATALOG_DB && fetched.length) {
       try {
         const statements = fetched.map((t) =>
-          env.DB.prepare(
+          env.CATALOG_DB.prepare(
             "INSERT INTO catalog_tracks(content_id,category_id,payload,updated_at) VALUES (?,?,?,unixepoch()) ON CONFLICT(content_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at"
           ).bind(t.contentId, categoryId, JSON.stringify(t))
         );
         for (let i = 0; i < statements.length; i += 40) {
-          await env.DB.batch(statements.slice(i, i + 40));
+          await env.CATALOG_DB.batch(statements.slice(i, i + 40));
         }
       } catch {
         // Non-fatal if D1 table isn't initialized yet

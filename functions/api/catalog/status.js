@@ -1,8 +1,8 @@
 export async function onRequestGet({ env }) {
   let databaseConnected = false;
-  if (env.DB) {
+  if (env.CATALOG_DB) {
     try {
-      await env.DB.prepare("SELECT COUNT(*) AS n FROM catalog_categories").first();
+      await env.CATALOG_DB.prepare("SELECT content_id FROM catalog_tracks LIMIT 1").first();
       databaseConnected = true;
     } catch {
       databaseConnected = false;

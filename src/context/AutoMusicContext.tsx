@@ -360,7 +360,7 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [providerStatus, setProviderStatus] = useState<CatalogProviderStatus>({
-    databaseConnected: true,
+    databaseConnected: false,
     quranApiConnected: true,
     internetArchiveConnected: true,
     audiusConnected: true,
@@ -641,35 +641,28 @@ export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  // Category creation (extensible + persisted in DB & localStorage)
+  // Personal categories stay in browser storage and are not sent to the public catalog.
   const addCategory = useCallback(
     (name: string, subtitle: string, language: string, genre: string) => {
-      const trimmed = name.trim();
+      const trimmed = name.trim().slice(0, 70);
       if (!trimmed) return;
-      void openMusicRepository.createCategory(trimmed, subtitle, language, genre).then((dbCat) => {
-        if (dbCat) {
-          setCategories((prev) => [...prev.filter((c) => c.id !== dbCat.id), dbCat]);
-          showToast(`"${dbCat.name}" kategorisi eklendi.`);
-        } else {
-          const id = `custom_${trimmed.toLowerCase().replace(/[^a-z0-9ğüşöçı]+/gi, '_')}_${Date.now().toString(36)}`;
-          setCategories((prev) => [
-            ...prev,
-            {
-              id,
-              order: prev.length + 1,
-              name: trimmed,
-              subtitle: subtitle.trim() || 'Özel müzik kategorisi',
-              language: language.trim() || 'Türkçe',
-              genre: genre.trim() || trimmed,
-              motif: 'custom',
-              accentHex: '#D4AF37',
-              archiveQuery: trimmed,
-              isCustom: true,
-            },
-          ]);
-          showToast(`"${trimmed}" kategorisi eklendi.`);
-        }
-      });
+      const id = `custom_${crypto.randomUUID()}`;
+      setCategories((prev) => [
+        ...prev,
+        {
+          id,
+          order: prev.length + 1,
+          name: trimmed,
+          subtitle: subtitle.trim().slice(0, 150) || 'Özel müzik kategorisi',
+          language: language.trim().slice(0, 40) || 'Türkçe',
+          genre: genre.trim().slice(0, 50) || trimmed,
+          motif: 'custom',
+          accentHex: '#D4AF37',
+          archiveQuery: trimmed,
+          isCustom: true,
+        },
+      ]);
+      showToast(`"${trimmed}" kategorisi eklendi.`);
     },
     [showToast]
   );
