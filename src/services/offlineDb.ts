@@ -17,9 +17,18 @@ export function nativeFolder(): NativeFolder | undefined {
 export async function backupNativeAudio(item:MediaItem, blob:Blob): Promise<boolean> {
   const fs = nativeFolder();
   if (!fs?.hasAccess()) return false;
-  const name = await audioBackupName(item);
-  const existing = fs.stat(name);
-  if (!existing.ok || existing.size !== blob.size) {
+  if (!blob.size) throw new Error('Boş ses dosyası yedeklenemez.');
+  const canonical = await audioBackupName(item);
+  const existing = fs.stat(canonical);
+  const existingMeta = fs.stat(canonical+'.json');
+  // The SAF bridge cannot read the old audio for a byte comparison. Leave
+  // matching legacy pairs untouched, and write a separate pair on conflict.
+  if (existing.ok && existing.size === blob.size && existingMeta.ok && existingMeta.size) return true;
+  const dot = canonical.lastIndexOf('.');
+  const name = existing.ok || existingMeta.ok
+    ? canonical.slice(0,dot)+'-'+crypto.randomUUID()+canonical.slice(dot)
+    : canonical;
+  {
     for(let offset=0;offset<blob.size;offset+=512*1024) {
       const bytes = new Uint8Array(await blob.slice(offset,offset+512*1024).arrayBuffer());
       let binary='';
