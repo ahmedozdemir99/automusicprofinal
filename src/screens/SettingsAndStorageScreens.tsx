@@ -124,6 +124,7 @@ export const DownloadsScreen: React.FC = () => {
 
   const [restoreCategory, setRestoreCategory] = useState('');
   const [zipCursor, setZipCursor] = useState(0);
+  const [zipMissing, setZipMissing] = useState(0);
   const [zipBusy, setZipBusy] = useState(false);
   const backupZipPart = async () => {
     if (zipBusy || !downloads.length) return;
@@ -152,7 +153,7 @@ export const DownloadsScreen: React.FC = () => {
       if (count) {
         zip.file('manifest.json', JSON.stringify(manifest));
         const output = await zip.generateAsync({type:'blob',compression:'STORE'});
-        saveFile(output, 'AutoMusicPro-' + (start + 1) + '-' + next + '.zip');
+        saveFile(output, 'AutoMusicPro-Tam-Yedek-' + new Date().toISOString().slice(0,10) + '-' + (start + 1) + '-' + next + '.zip');
       }
       setZipCursor(next);
       setBackupMessage(`${next}/${downloads.length} kayıt işlendi; ${count} dosya ZIP’e eklendi, ${missing} eksik, ${oversized} boyut sınırını aştı.` + (count ? ' ZIP dosyasını İndirilenler klasöründe doğrulayın.' : ' Bu parçada ZIP oluşturulmadı.') + (oversized ? ' Büyük kayıtları tek tek telefona veya bağlı klasöre yedekleyin.' : ''));
@@ -209,7 +210,7 @@ export const DownloadsScreen: React.FC = () => {
       </div>
       <section className="p-4 rounded-2xl bg-[#121216] border border-white/10 space-y-3">
         <h2 className="font-semibold">Cihaz yedeği</h2>
-        <p className="text-sm text-[#9B978E]">Yeni indirmeler bağlı klasöre otomatik kaydedilir. Tarayıcı sıfırlandıktan sonra klasör veya ZIP yedeğinden geri yükleyebilirsiniz.</p>
+        <p className="text-sm text-[#9B978E]">Yeni indirmeler bağlı klasöre otomatik kopyalanır. Desteklenen tarayıcılarda ilk bağlantı seçtiğiniz konumda Uygulama Yedeği/AutoMusicPro klasörünü hazırlar. Klasör seçilemiyorsa ZIP yedeğini indirin.</p>
         {folderName && <p className="text-sm text-[#E5C158]">Yedek klasörü: {folderName}</p>}
         <div className="flex flex-wrap gap-2">
           {canWriteFolder && (
@@ -230,14 +231,15 @@ export const DownloadsScreen: React.FC = () => {
           </label>
         </div>
         <details open={!canWriteFolder || undefined} className="space-y-3">
-          <summary className="cursor-pointer text-sm text-[#E5C158]">ZIP yedeği</summary>
+          <summary className="cursor-pointer text-sm text-[#E5C158]">Ses dosyalarının tam yedeği (ZIP)</summary>
+          <p className="text-xs text-[#9B978E]">Büyük arşivlerde tüm ZIP parçalarını saklayın. Çalma listesi ve ayarlar ayrı JSON yedeğindedir.</p>
           <button type="button" disabled={zipBusy || bulkBusy || downloads.length === 0}
             onClick={() => void backupZipPart()} className="block rounded-lg bg-[#D4AF37] text-black px-4 py-2 text-sm disabled:opacity-40">
-            {zipBusy ? 'ZIP hazırlanıyor…' : zipCursor > 0 && zipCursor < downloads.length ? 'Sonraki ZIP parçasını indir' : 'ZIP yedeği indir'}
+            {zipBusy ? 'ZIP hazırlanıyor…' : zipCursor > 0 && zipCursor < downloads.length ? 'Sonraki ZIP parçasını indir' : 'Tam Yedek İndir'}
           </button>
           {zipCursor > 0 && <p className="text-sm text-[#9B978E]">ZIP ilerlemesi: {zipCursor}/{downloads.length} kayıt.</p>}
         <label className="block text-sm text-[#D4AF37]">
-          ZIP ses yedeklerini topluca geri yükle
+          Tam Yedeği Geri Yükle
           <input className="block mt-2 text-xs" type="file" multiple disabled={bulkBusy || zipBusy} accept=".zip,application/zip" onChange={async (event) => {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = '';
@@ -1169,7 +1171,7 @@ export const GeneralSettingsScreen: React.FC = () => {
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#09090B] text-xs font-semibold"
             >
               <Save className="w-4 h-4" />
-              Yedeği İndir (.json)
+              Ayar Yedeğini İndir (.json)
             </button>
             <button
               type="button"
@@ -1177,7 +1179,7 @@ export const GeneralSettingsScreen: React.FC = () => {
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#18181F] hover:bg-[#23232C] border border-white/10 text-xs font-medium text-[#F5F2EB]"
             >
               <Upload className="w-4 h-4 text-[#D4AF37]" />
-              Yedekten Yükle
+              Ayar Yedeğini Geri Yükle
             </button>
             <input
               ref={fileInputRef}
