@@ -17,4 +17,5 @@ jobs:
           node-version: '22'
       - run: bun install --frozen-lockfile
       - run: bun run lint
+      - run: node --experimental-strip-types --test tests/audioZipBackup.test.mjs
       - run: bun run build

@@ -133,18 +133,19 @@ export const DownloadsScreen: React.FC = () => {
       const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const maxBytes = 64 * 1024 * 1024;
-      let bytes = 0, next = start, count = 0, missing = 0;
+      let bytes = 0, next = start, count = 0, missing = 0, oversized = 0;
       const manifest = [];
-      while (next < downloads.length) {
+      while (next < downloads.length && count < 1000) {
         const record = downloads[next];
         if (count && bytes + record.sizeBytes > maxBytes) break;
         const blob = await getOfflineAudioBlob(record.contentId);
-        if (!blob) { missing++; next++; continue; }
+        if (!blob?.size) { missing++; next++; continue; }
+        if (blob.size > 250 * 1024 * 1024) { oversized++; next++; continue; }
         if (count && bytes + blob.size > maxBytes) break;
         const ext = ({MP3:'mp3',AAC:'m4a',FLAC:'flac',WAV:'wav',OGG:'ogg'} as Record<string,string>)[record.item.format] || 'mp3';
         const name = String(next + 1) + '-' + (record.item.artistName + ' - ' + record.item.title).replace(/[\\/:*?"<>|]/g,'_').slice(0,120) + '.' + ext;
         zip.file(name, await blob.arrayBuffer());
-        manifest.push({name, item:record.item});
+        manifest.push({name, item:record.item, sizeBytes:blob.size});
         bytes += blob.size; count++; next++;
         if (bytes >= maxBytes) break;
       }
@@ -154,7 +155,7 @@ export const DownloadsScreen: React.FC = () => {
         saveFile(output, 'AutoMusicPro-' + (start + 1) + '-' + next + '.zip');
       }
       setZipCursor(next);
-      setBackupMessage(next + '/' + downloads.length + ' kayıt işlendi; bu parçada ' + missing + ' eksik. ZIP dosyasını İndirilenler klasöründe doğrulayın.');
+      setBackupMessage(`${next}/${downloads.length} kayıt işlendi; ${count} dosya ZIP’e eklendi, ${missing} eksik, ${oversized} boyut sınırını aştı.` + (count ? ' ZIP dosyasını İndirilenler klasöründe doğrulayın.' : ' Bu parçada ZIP oluşturulmadı.') + (oversized ? ' Büyük kayıtları tek tek telefona veya bağlı klasöre yedekleyin.' : ''));
     } catch { setBackupMessage('ZIP hazırlanamadı. Boş alanı kontrol edip yeniden deneyin.'); }
     finally { setZipBusy(false); }
   };
@@ -237,43 +238,26 @@ export const DownloadsScreen: React.FC = () => {
           {zipCursor > 0 && <p className="text-sm text-[#9B978E]">ZIP ilerlemesi: {zipCursor}/{downloads.length} kayıt.</p>}
         <label className="block text-sm text-[#D4AF37]">
           ZIP ses yedeklerini topluca geri yükle
-          <input className="block mt-2 text-xs" type="file" multiple accept=".zip,application/zip" onChange={async e => {
-            const files = Array.from(e.target.files || []);
-            e.currentTarget.value = '';
+          <input className="block mt-2 text-xs" type="file" multiple disabled={bulkBusy || zipBusy} accept=".zip,application/zip" onChange={async (event) => {
+            const files = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = '';
             if (!files.length || bulkBusy || zipBusy) return;
             setBulkBusy(true);
-            let restored = 0, skipped = 0, failed = 0;
+            setBackupMessage('ZIP ses yedekleri doğrulanıyor…');
             try {
-              const {default: JSZip} = await import('jszip');
-              for (const file of files) {
-                try {
-                  if (file.size > 256 * 1024 * 1024) throw new Error('ZIP too large');
-                  const zip = await JSZip.loadAsync(file);
-                  const manifestFile = zip.file('manifest.json');
-                  if (!manifestFile) throw new Error('Missing manifest');
-                  const entries = JSON.parse(await manifestFile.async('string'));
-                  if (!Array.isArray(entries) || entries.length > 20000) throw new Error('Invalid manifest');
-                  for (const entry of entries) {
-                    try {
-                      const item = entry.item;
-                      if (!item || typeof item.contentId !== 'string' || typeof item.title !== 'string' || typeof item.categoryId !== 'string' || !item.downloadAllowed || typeof entry.name !== 'string') throw new Error('Invalid item');
-                      if (await hasOfflineAudio(item.contentId)) { skipped++; continue; }
-                      const audio = zip.file(entry.name);
-                      if (!audio || !/\.(mp3|m4a|aac|flac|wav|ogg)$/i.test(entry.name)) throw new Error('Missing audio');
-                      const raw = await audio.async('blob');
-                      const ext = entry.name.split('.').pop()?.toLowerCase() || 'mp3';
-                      const mime = ({mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',wav:'audio/wav',ogg:'audio/ogg'} as Record<string,string>)[ext];
-                      const blob = raw.slice(0, raw.size, mime);
-                      if (!blob.size) throw new Error('Empty audio');
-                      if (await saveOfflineAudio(item, blob, true)) restored++;
-                      else skipped++;
-                    } catch { failed++; }
-                    setBackupMessage(restored + ' geri yüklendi, ' + skipped + ' zaten mevcut, ' + failed + ' hata');
-                  }
-                } catch { failed++; }
-              }
-              await refreshStorageStats();
-              setBackupMessage(`${restored} kayıt geri yüklendi, ${skipped} zaten mevcut, ${failed} okunamadı.`);
+              const { restoreAudioZips } = await import('../services/audioZipBackup');
+              const result = await restoreAudioZips(files, (item, blob) => saveOfflineAudio(item, blob, true), ({ restored, skipped }) => {
+                setBackupMessage(`İşleniyor: ${restored} geri yüklendi, ${skipped} zaten mevcut.`);
+              });
+              const summary = [
+                `${result.restored} kayıt geri yüklendi`,
+                `${result.skipped} zaten mevcut`,
+                result.invalidArchives ? `${result.invalidArchives} ZIP geçersiz veya desteklenmiyor` : '',
+                result.invalidRecords ? `${result.invalidRecords} ses kaydı geçersiz veya eksik` : '',
+                result.writeErrors ? `${result.writeErrors} kayıt arşive yazılamadı; depolama alanını kontrol edin` : '',
+              ].filter(Boolean).join(', ') + '.';
+              const refreshed = await refreshStorageStats().then(() => true, () => false);
+              setBackupMessage(summary + (refreshed ? '' : ' Arşiv görünümü yenilenemedi; sayfayı yeniden açın.'));
             } catch { setBackupMessage('ZIP geri yükleme başlatılamadı.'); }
             finally { setBulkBusy(false); }
           }} />
