@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -15,6 +15,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TrackRow } from '../components/TrackRow';
 import { useAutoMusic } from '../context/AutoMusicContext';
 import { RECITERS, SURAHS, buildSurahMediaItem } from '../data/quranData';
+import { listeningDay, pickDailyListening } from '../services/dailyListening';
 import { formatBytesGb } from '../services/offlineDb';
 
 export const HomeScreen: React.FC = () => {
@@ -25,11 +26,26 @@ export const HomeScreen: React.FC = () => {
     recentlyPlayed,
     playlists,
     downloads,
+    hiddenMusicIds,
     storageEstimate,
     navigate,
     playQueue,
     setCarMode,
   } = useAutoMusic();
+
+  const [day, setDay] = useState(listeningDay);
+  useEffect(() => {
+    const refresh = () => setDay(listeningDay());
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 30_000);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+  const dailyTrack = useMemo(() => pickDailyListening(downloads, hiddenMusicIds, day), [downloads, hiddenMusicIds, day]);
 
   const activeReciter = useMemo(
     () => RECITERS.find((r) => r.id === selectedReciterId) ?? RECITERS[0],
@@ -153,6 +169,18 @@ export const HomeScreen: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {dailyTrack && (
+        <section className="space-y-3" aria-labelledby="daily-listening-title">
+          <div>
+            <h2 id="daily-listening-title" className="text-xl font-semibold text-[#F5F2EB]">Bugünün Dinlemesi</h2>
+            <p className="text-sm text-[#A8A49B]">İndirilenlerinden seçildi. Çevrimdışı dinleyebilirsin.</p>
+          </div>
+          <div className="min-w-0 rounded-2xl border border-white/[0.06] bg-[#121216] p-2">
+            <TrackRow item={dailyTrack} queueContext={[dailyTrack]} />
+          </div>
+        </section>
+      )}
 
       {/* Recently Played */}
       {recentlyPlayed.length > 0 && (
