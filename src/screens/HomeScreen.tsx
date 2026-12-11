@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -46,6 +46,21 @@ export const HomeScreen: React.FC = () => {
     };
   }, []);
   const dailyTrack = useMemo(() => pickDailyListening(downloads, hiddenMusicIds, day), [downloads, hiddenMusicIds, day]);
+
+  const dailyAnchor = '#bugunun-dinlemesi';
+  const dailySectionRef = useRef<HTMLElement>(null);
+  const [showDailyDestination, setShowDailyDestination] = useState(() => window.location.hash === dailyAnchor);
+  useEffect(() => {
+    const onHash = () => setShowDailyDestination(window.location.hash === dailyAnchor);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [dailyAnchor]);
+  useEffect(() => {
+    if (!showDailyDestination) return;
+    const section = dailySectionRef.current;
+    section?.scrollIntoView({ block: 'center' });
+    section?.focus({ preventScroll: true });
+  }, [showDailyDestination]);
 
   const activeReciter = useMemo(
     () => RECITERS.find((r) => r.id === selectedReciterId) ?? RECITERS[0],
@@ -170,15 +185,21 @@ export const HomeScreen: React.FC = () => {
         </div>
       </section>
 
-      {dailyTrack && (
-        <section className="space-y-3" aria-labelledby="daily-listening-title">
+      {(dailyTrack || showDailyDestination) && (
+        <section ref={dailySectionRef} id="bugunun-dinlemesi" tabIndex={-1} className="space-y-3 rounded-xl focus-visible:outline-2 focus-visible:outline-[#D4AF37]" aria-labelledby="daily-listening-title">
           <div>
             <h2 id="daily-listening-title" className="text-xl font-semibold text-[#F5F2EB]">Bugünün Dinlemesi</h2>
-            <p className="text-sm text-[#A8A49B]">İndirilenlerinden seçildi. Çevrimdışı dinleyebilirsin.</p>
+            <p className="text-sm text-[#A8A49B]">{dailyTrack ? 'İndirilenlerinden seçildi. Çevrimdışı dinleyebilirsin.' : 'Henüz önerebileceğimiz indirilmiş müzik yok.'}</p>
           </div>
-          <div className="min-w-0 rounded-2xl border border-white/[0.06] bg-[#121216] p-2">
-            <TrackRow item={dailyTrack} queueContext={[dailyTrack]} />
-          </div>
+          {dailyTrack ? (
+            <div className="min-w-0 rounded-2xl border border-white/[0.06] bg-[#121216] p-2">
+              <TrackRow item={dailyTrack} queueContext={[dailyTrack]} />
+            </div>
+          ) : (
+            <button type="button" className="min-h-11 rounded-lg border border-white/15 px-4 text-sm font-medium text-[#F5F2EB]" onClick={() => navigate({ name: 'downloads' })}>
+              İndirilenleri Gör
+            </button>
+          )}
         </section>
       )}
 
