@@ -40,6 +40,7 @@ interface TrackRowProps {
   queueContext?: MediaItem[];
   rightExtra?: React.ReactNode;
   onOpenDetail?: () => void;
+  wrapTitle?: boolean;
 }
 
 export const TrackRow: React.FC<TrackRowProps> = ({
@@ -48,6 +49,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   queueContext,
   rightExtra,
   onOpenDetail,
+  wrapTitle = false,
 }) => {
   const {
     currentTrack,
@@ -131,11 +133,11 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
       {/* Title & Clean Unboxed Metadata */}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className={`flex items-center gap-2 min-w-0 ${wrapTitle ? 'flex-wrap' : ''}`}>
           <button
             type="button"
             onClick={onOpenDetail ?? handlePrimaryClick}
-            className={`min-w-0 text-left text-sm font-medium truncate hover:underline ${
+            className={`min-w-0 text-left text-sm font-medium hover:underline ${wrapTitle ? 'whitespace-normal [overflow-wrap:anywhere]' : 'truncate'} ${
               isCurrent ? 'text-[#E5C158]' : 'text-[#F5F2EB]'
             }`}
           >

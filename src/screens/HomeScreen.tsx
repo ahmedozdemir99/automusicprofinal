@@ -317,8 +317,8 @@ export const HomeScreen: React.FC = () => {
       )}
 
       {/* Quran Quick Highlights & Personal Playlists Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <section className="lg:col-span-7 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+        <section className="min-w-0 xl:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold text-[#F5F2EB]">Kur'an-ı Kerim Seçkisi</h2>
@@ -342,6 +342,7 @@ export const HomeScreen: React.FC = () => {
                 item={item}
                 index={idx}
                 queueContext={featuredSurahs}
+                wrapTitle
                 onOpenDetail={() =>
                   navigate({
                     name: 'surah_detail',
@@ -354,7 +355,7 @@ export const HomeScreen: React.FC = () => {
           </div>
         </section>
 
-        <section className="lg:col-span-5 space-y-4">
+        <section className="min-w-0 xl:col-span-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold text-[#F5F2EB]">Çalma Listelerim</h2>
             <button
@@ -381,8 +382,8 @@ export const HomeScreen: React.FC = () => {
                     <ListMusic className="w-5 h-5 text-[#D4AF37]" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#F5F2EB] truncate">{pl.name}</p>
-                    <p className="text-xs text-[#9B978E] truncate mt-0.5">
+                    <p className="text-sm font-semibold text-[#F5F2EB] whitespace-normal [overflow-wrap:anywhere]">{pl.name}</p>
+                    <p className="text-xs text-[#9B978E] whitespace-normal [overflow-wrap:anywhere] mt-0.5">
                       {pl.items.length} kayıt · {pl.description}
                     </p>
                   </div>
