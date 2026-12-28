@@ -203,6 +203,24 @@ export const HomeScreen: React.FC = () => {
         </section>
       )}
 
+
+      {/* Doğu ve Mistik Ezgiler — Spotify toplu aktarım seçkisi */}
+      <section className="rounded-2xl border border-[#D4AF37]/25 bg-[#121216] p-5 sm:p-6 space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-xl bg-[#D4AF37]/10 flex items-center justify-center shrink-0">
+            <ListMusic className="w-5 h-5 text-[#D4AF37]" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-[#F5F2EB]">Doğu ve Mistik Ezgiler</h2>
+            <p className="text-xs text-[#A8A49B] mt-1">Arap, Lübnan, Balkan, Özbek, neşid ve enstrümantal seçkiden 55 eser. Spotify’da toplu liste oluşturmak için.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a href="https://open.spotify.com/search/Do%C4%9Fu%20ve%20Mistik%20Ezgiler/playlists" target="_blank" rel="noreferrer" className="inline-flex items-center justify-center min-h-10 rounded-lg bg-[#D4AF37] px-4 text-sm font-semibold text-[#09090B]">Spotify listelerinde ara</a>
+          <a href="/playlists/dogu-ve-mistik-ezgiler.txt" download className="inline-flex items-center justify-center min-h-10 rounded-lg border border-white/15 px-4 text-sm font-medium text-[#F5F2EB]">55 parçalık listeyi indir</a>
+        </div>
+      </section>
+
       {/* Recently Played */}
       {recentlyPlayed.length > 0 && (
         <section className="space-y-4">
