@@ -190,6 +190,17 @@ export const DEFAULT_CATEGORIES: MusicCategory[] = [
     isQuran: true,
   },
   {
+    id: 'dogu_mistik',
+    order: 19,
+    name: 'Doğu ve Mistik Ezgiler',
+    subtitle: 'Arap, Lübnan, Balkan, Özbek ve mistik ezgiler',
+    language: 'Arapça / Türkçe / Balkan dilleri',
+    genre: 'Doğu ve Mistik Ezgiler',
+    motif: 'tasavvuf',
+    accentHex: '#D4AF37',
+    archiveQuery: '"Azzamchik" OR "Mevlan Kurtishi" OR "Fairuz" OR "Majida El Roumi" OR "Warda" OR "Abdel Halim Hafez" OR "Umm Kulthum" OR "Maher Zain" OR "Mesut Kurtis" OR "Sami Yusuf" OR "Omar Faruk Tekbilek" OR "Božo Vrećo" OR "Divanhana" OR "Amira Medunjanin"',
+  },
+  {
     id: 'fantezi',
     order: 18,
     name: 'Fantezi',
