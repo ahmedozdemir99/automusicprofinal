@@ -313,8 +313,8 @@ const AppShell: React.FC = () => {
             onClick={() => navigate({ name: 'home' })}
             className="flex items-center gap-2 text-sm sm:text-base font-bold tracking-tight text-[#D4AF37] min-w-0 truncate"
           >
-            <img src="/icon.svg" alt="" className="w-6 h-6 rounded-md shrink-0" />
-            <span className="truncate">AutoMusic Pro</span>
+            <img src="/icon.svg" alt="" className="hidden min-[400px]:block w-6 h-6 rounded-md shrink-0" />
+            <span className="truncate">AutoMusic<span className="hidden sm:inline"> Pro</span></span>
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -365,7 +365,7 @@ const AppShell: React.FC = () => {
               className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C158] text-[#09090B] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               <Car className="w-3.5 h-3.5 shrink-0" />
-              <span>Araç Modu</span>
+              <span>Araç<span className="hidden sm:inline"> Modu</span></span>
             </button>
           </div>
         </header>
