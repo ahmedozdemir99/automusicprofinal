@@ -22,7 +22,6 @@ import { GoogleTvReceiverScreen } from './components/GoogleTvReceiverScreen';
 import { NowPlayingView } from './components/NowPlayingView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PlayerBar } from './components/PlayerBar';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { AutoMusicProvider, useAutoMusic } from './context/AutoMusicContext';
 import {
@@ -246,7 +245,6 @@ const AppShell: React.FC = () => {
         </div>
 
         <div className="mt-auto pt-4 space-y-2">
-          <PWAInstallButton variant="sidebar" />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -318,7 +316,6 @@ const AppShell: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <PWAInstallButton variant="compact" />
             <button
               type="button"
               onClick={() => openConnectModal('tv')}

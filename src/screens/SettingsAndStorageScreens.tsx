@@ -20,7 +20,6 @@ import {
   Upload,
   Waves,
 } from 'lucide-react';
-import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TrackRow } from '../components/TrackRow';
 import { useAutoMusic } from '../context/AutoMusicContext';
 import { EQ_FREQ_LABELS, EQ_FREQUENCIES, EQ_PRESETS, sharedAudioEngine } from '../services/audioEngine';
@@ -1152,7 +1151,6 @@ export const GeneralSettingsScreen: React.FC = () => {
           </p>
         </button>
 
-        <PWAInstallButton variant="card" />
       </div>
 
       {/* Backup & Restore User Data */}

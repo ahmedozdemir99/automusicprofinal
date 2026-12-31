@@ -11,7 +11,6 @@ import {
   Users,
 } from 'lucide-react';
 import { ArtworkCover } from '../components/ArtworkCover';
-import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TrackRow } from '../components/TrackRow';
 import { useAutoMusic } from '../context/AutoMusicContext';
 import { RECITERS, SURAHS, buildSurahMediaItem } from '../data/quranData';
@@ -126,7 +125,6 @@ export const HomeScreen: React.FC = () => {
                 <Car className="w-4 h-4 text-[#D4AF37] shrink-0" />
                 Araç Modu
               </button>
-              <PWAInstallButton variant="primary" />
             </div>
           </div>
 
