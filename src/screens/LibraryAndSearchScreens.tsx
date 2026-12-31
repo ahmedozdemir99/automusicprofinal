@@ -25,6 +25,7 @@ import { useAutoMusic } from '../context/AutoMusicContext';
 import { RECITERS, SURAHS, buildSurahMediaItem } from '../data/quranData';
 import { fuzzyMatchScore, normalizeSearchText, openMusicRepository } from '../services/catalogRepository';
 import { MediaItem } from '../types/media';
+import { useKalici } from '../useKalici';
 
 // ============================================================
 // Screen 10 (Favoriler) & Screen 11 (Çalma Listelerim) Hub ("Kütüphanem")
@@ -50,7 +51,7 @@ export const LibraryHubScreen: React.FC<{ initialTab?: 'playlists' | 'favorites'
     toggleFavoriteReciter,
   } = useAutoMusic();
 
-  const [tab, setTab] = useState<'playlists' | 'favorites' | 'most_played' | 'recent'>(
+  const [tab, setTab] = useKalici<'playlists' | 'favorites' | 'most_played' | 'recent'>('library',
     initialTab === 'favorites' ? 'favorites' : 'playlists'
   );
   const [favSubTab, setFavSubTab] = useState<'tracks' | 'surahs' | 'reciters' | 'artists'>('tracks');

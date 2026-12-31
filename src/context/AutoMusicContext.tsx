@@ -65,6 +65,7 @@ import {
   RepeatMode,
   SleepTimerMode,
 } from '../types/media';
+import { useKalici } from '../useKalici';
 
 const STORAGE_KEYS = {
   CATEGORIES: 'amp_categories_v2',
@@ -323,7 +324,7 @@ const AutoMusicContext = createContext<AutoMusicContextValue | null>(null);
 
 export function AutoMusicProvider({ children }: { children: React.ReactNode }) {
   // Navigation
-  const [{ screen, screenHistory }, setNavigation] = useState<{ screen: AppScreen; screenHistory: AppScreen[] }>({
+  const [{ screen, screenHistory }, setNavigation] = useKalici<{ screen: AppScreen; screenHistory: AppScreen[] }>('nav', {
     screen: { name: 'home' },
     screenHistory: [],
   });
